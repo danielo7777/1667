@@ -9,6 +9,7 @@
   var cmdSig = '';
   var msgSig = '';
   var objSig = '';
+  var infoSig = '';
   var UNIT_SLOTS = ['worker', 'infantry', 'ranged', 'cavalry', 'artillery', 'elite'];
 
   function costText(cost) {
@@ -20,6 +21,16 @@
     var s = Math.floor(t), m = Math.floor(s / 60);
     return (m < 10 ? '0' : '') + m + ':' + (s % 60 < 10 ? '0' : '') + (s % 60);
   }
+  // Ikona jednostki lub budynku w barwach gracza (wypalana z tego samego modelu co sprite w grze).
+  function icon(kind, id, owner, G, size) {
+    var team = app.teamOf ? app.teamOf(owner) : null, P = G.players[owner];
+    if (!team || !P || !R.Art) return '';
+    try { return '<img alt="" src="' + R.Art.icon(kind, id, P.faction, team, size || 56) + '">'; } catch (e) { return ''; }
+  }
+  function hpHtml(e) {
+    var f = Math.max(0, e.hp / e.maxHp);
+    return '<div class="hp"><i class="' + (f > 0.6 ? '' : (f > 0.3 ? 'mid' : 'low')) + '" style="width:' + Math.round(f * 100) + '%"></i></div>';
+  }
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
 
   UI.init = function (a) {
@@ -27,7 +38,26 @@
     document.body.addEventListener('click', onClick);
     renderSetup();
     renderCampaign();
+    window.setTimeout(menuArt, 80);
   };
+
+  // Ilustracja w menu: dwór i husaria wypalone z tych samych modeli co w grze, w dużej skali.
+  function menuArt() {
+    var cv = $('menu-art');
+    if (!cv || !R.Bake || !R.Models) return;
+    try {
+      var g = cv.getContext('2d'), B = R.Bake, X = R.Models, F = R.FACTIONS.rz, team = { color: F.color, trim: F.trim };
+      var gr = g.createRadialGradient(310, 400, 20, 310, 400, 330);
+      gr.addColorStop(0, 'rgba(120,158,74,1)'); gr.addColorStop(0.75, 'rgba(84,122,54,0.95)'); gr.addColorStop(1, 'rgba(40,60,30,0)');
+      g.save(); g.translate(310, 400); g.scale(1, 0.5); g.translate(-310, -400); g.fillStyle = gr; g.fillRect(0, 0, 620, 800); g.restore();
+      var put = function (mesh, q, x, y, outline) { var r = B.render(mesh, { q: q, ss: 2, outline: outline }); g.drawImage(B.toCanvas(r), x - r.ax, y - r.ay); };
+      put(X.building('hall', 'rz', team), 2.1, 250, 330);
+      put(X.tree(0, 1), 2.1, 70, 380); put(X.tree(1, 0), 2.1, 560, 330); put(X.tree(2, 2), 2.1, 520, 300);
+      put(X.unit(R.UNIT['rz.infantry'], team, 'idle', 0, Math.PI * 0.4), 3.4, 150, 440, 0.6);
+      put(X.unit(R.UNIT['rz.ranged'], team, 'idle', 0, Math.PI * 0.3), 3.4, 215, 462, 0.6);
+      put(X.unit(R.UNIT['rz.elite'], team, 'walk', 0.18, Math.PI * 0.42), 3.6, 420, 450, 0.6);
+    } catch (e) { /* ilustracja jest ozdobą: błąd nie może zatrzymać menu */ }
+  }
 
   UI.showScreen = function (name) {
     var screens = document.querySelectorAll('.screen');
@@ -54,8 +84,8 @@
       case 'setup-map': setup.map = arg; renderSetup(); break;
       case 'setup-level': setup.level = arg; renderSetup(); break;
       case 'setup-opp': setup.opp = arg; renderSetup(); break;
-      case 'start-skirmish': app.startGame(skirmishCfg()); break;
-      case 'start-mission': app.startGame(missionCfg(arg)); break;
+      case 'start-skirmish': app.beginGame(skirmishCfg()); break;
+      case 'start-mission': app.beginGame(missionCfg(arg)); break;
       case 'exit': $('menu-note').textContent = 'W wersji przeglądarkowej zamknij po prostu kartę lub okno.'; break;
       case 'fullscreen': app.toggleFullscreen(); break;
       case 'scroll': app.setScroll(parseInt(arg, 10)); break;
@@ -160,7 +190,8 @@
 
   function renderSelection(G, S, a) {
     var sel = selEnts(G, S);
-    var info = $('info'), cmds = $('cmds');
+    var cmds = $('cmds');
+    var info = { set innerHTML(h) { if (h !== infoSig) { infoSig = h; $('info').innerHTML = h; } } };
     var mine = sel.filter(function (e) { return e.owner === G.me; });
     if (!sel.length) {
       info.innerHTML = '<p class="hint">Zaznacz jednostki lewym przyciskiem (lub prostokątem). Prawy przycisk wydaje rozkaz. Klawisze: A atak, S stop, H trzymaj, Esc anuluj.</p>';
@@ -168,13 +199,23 @@
       var e = sel[0];
       var name = e.kind === 'bld' ? G.bname(e.owner, e.type) : e.def.name;
       var owner = G.players[e.owner] ? G.players[e.owner].name : '';
-      info.innerHTML = '<h4>' + esc(name) + '</h4><p>' + esc(owner) + ' · życie ' + Math.ceil(e.hp) + '/' + e.maxHp +
-        (e.kind === 'unit' && e.def.dmg ? ' · obrażenia ' + e.def.dmg : '') +
-        (e.kind === 'bld' && !e.complete ? ' · budowa ' + Math.floor(e.progress * 100) + '%' : '') + '</p>';
+      var pic = e.kind === 'res' ? '' : icon(e.kind === 'bld' ? 'bld' : 'unit', e.type, e.owner, G, 96);
+      if (e.kind === 'res') {
+        info.innerHTML = '<div class="txt"><h4>' + (e.res === 'gold' ? 'Złoże złota' : 'Drzewo') + '</h4><p>Pozostało: ' + Math.ceil(e.amount) + '</p></div>';
+      } else {
+        info.innerHTML = (pic ? '<div class="portrait">' + pic + '</div>' : '') + '<div class="txt"><h4>' + esc(name) + '</h4>' + hpHtml(e) +
+          '<p>' + esc(owner) + ' · życie ' + Math.ceil(e.hp) + '/' + e.maxHp +
+          (e.kind === 'unit' && e.def.dmg ? ' · obrażenia ' + e.def.dmg : '') +
+          (e.kind === 'unit' ? ' · pancerz ' + e.def.armor : '') +
+          (e.kind === 'bld' && !e.complete ? ' · budowa ' + Math.floor(e.progress * 100) + '%' : '') + '</p></div>';
+      }
     } else {
-      var counts = {};
-      sel.forEach(function (e) { var n = e.kind === 'bld' ? G.bname(e.owner, e.type) : e.def.name; counts[n] = (counts[n] || 0) + 1; });
-      info.innerHTML = '<h4>Zaznaczono: ' + sel.length + '</h4><p>' + Object.keys(counts).map(function (k) { return esc(k) + ' × ' + counts[k]; }).join(', ') + '</p>';
+      var counts = {}, first = {};
+      sel.forEach(function (e) { var n = e.kind === 'bld' ? G.bname(e.owner, e.type) : (e.def ? e.def.name : 'Zasób'); counts[n] = (counts[n] || 0) + 1; first[n] = first[n] || e; });
+      info.innerHTML = '<div class="txt"><h4>Zaznaczono: ' + sel.length + '</h4><div class="group">' + Object.keys(counts).map(function (k) {
+        var e0 = first[k];
+        return '<span title="' + esc(k) + '">' + (e0.kind === 'res' ? '' : icon(e0.kind === 'bld' ? 'bld' : 'unit', e0.type, e0.owner, G, 42)) + '<b>' + counts[k] + '</b></span>';
+      }).join('') + '</div><p>' + Object.keys(counts).map(function (k) { return esc(k) + ' × ' + counts[k]; }).join(', ') + '</p></div>';
     }
     var sig = [S.mode || '', S.buildType || '', sel.map(function (e) { return e.id; }).join(','), sel.map(function (e) {
       return e.kind === 'bld' ? (e.complete + ':' + e.queue.length) : '';
@@ -198,7 +239,7 @@
         html += '<div class="grp"><h5>Buduj</h5><div class="btns">' + R.BUILD_MENU.map(function (t) {
           var b = R.BUILDINGS[t];
           if (b.only && b.only !== P.faction) return '';
-          return '<button data-act="act" data-arg="build" data-x="' + t + '" title="' + esc(costText(b.cost)) + '">' + esc(b.name) + '</button>';
+          return '<button class="tile" data-act="act" data-arg="build" data-x="' + t + '" title="' + esc(b.name + ' — ' + costText(b.cost)) + '">' + icon('bld', t, G.me, G, 56) + '<span>' + esc(b.name) + '</span></button>';
         }).join('') + '</div></div>';
         html += '<div class="grp"><h5>Pracownicy</h5><div class="btns"><button data-act="act" data-arg="return" title="Oddaj niesione surowce">Wróć z surowcami</button></div></div>';
       }
@@ -215,7 +256,7 @@
         var trains = UNIT_SLOTS.map(function (s) { return R.UNIT[P.faction + '.' + s]; }).filter(function (d) { return d && d.trainer === b.type; });
         if (trains.length) {
           html += '<div class="grp"><h5>Szkolenie</h5><div class="btns">' + trains.map(function (d) {
-            return '<button data-act="act" data-arg="train" data-x="' + d.slot + '" title="' + esc(costText(d.cost)) + '">' + esc(d.name) + '</button>';
+            return '<button class="tile" data-act="act" data-arg="train" data-x="' + d.slot + '" title="' + esc(d.name + ' — ' + costText(d.cost)) + '">' + icon('unit', d.id, G.me, G, 56) + '<span>' + esc(d.name) + '</span></button>';
           }).join('') + '</div></div>';
         }
         if (b.type === 'forge') {
@@ -254,5 +295,5 @@
     $('screen-over').classList.remove('hidden');
   };
 
-  UI.resetRound = function () { cmdSig = ''; msgSig = ''; objSig = ''; };
+  UI.resetRound = function () { cmdSig = ''; msgSig = ''; objSig = ''; infoSig = ''; };
 })(RZ);

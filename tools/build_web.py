@@ -8,7 +8,7 @@ import pathlib
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-ORDER = ["data.js", "map.js", "game.js", "ai.js", "art.js", "render.js", "ui.js", "app.js"]
+ORDER = ["data.js", "map.js", "game.js", "ai.js", "bake.js", "models.js", "units.js", "art.js", "render.js", "ui.js", "app.js"]
 MARK = "<!--SCRIPTS-->"
 
 

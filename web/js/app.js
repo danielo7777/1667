@@ -10,7 +10,7 @@
     sel: [], mode: null, buildType: null, groups: {}, drag: null,
     mx: -1, my: -1, inside: false, keys: {}, scroll: 520, t: 0, mouseDown: false
   };
-  var acc = 0, last = 0, hudT = 0, screen = 'menu';
+  var acc = 0, last = 0, hudT = 0, screen = 'menu', cssW = 0, cssH = 0;
 
   function me() { return G ? G.players[G.me] : null; }
   function selEnts() {
@@ -26,7 +26,7 @@
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   }
 
-  // Obiekt (jednostka, budynek lub zasób) pod kursorem: pierwszy trafiony promieniem 3D.
+  // Obiekt (jednostka, budynek lub zasób) pod kursorem.
   function pickAt(sx, sy) {
     return renderer ? renderer.pick(sx, sy) : null;
   }
@@ -102,9 +102,11 @@
     var military = units.filter(function (u) { return u.def.role !== 'worker'; });
     if (target && target.owner >= 0 && target.owner !== G.me) {
       G.cmd.attack(units, target);
+      renderer.ping(target.x, target.y, '#ff6a5a');
       return;
     }
     if (target && target.kind === 'res' && workers.length) {
+      renderer.ping(target.x, target.y, '#f2d878');
       G.cmd.gather(workers, target);
       G.cmd.move(military, target.x, target.y, false);
       return;
@@ -123,9 +125,11 @@
       }
     }
     G.cmd.move(units, w.x, w.y, false);
+    renderer.ping(w.x, w.y, '#b9ffad');
   }
 
   // Działania z panelu poleceń (przyciski w HUD).
+  app.teamOf = function (owner) { return renderer ? renderer.teams[owner] : null; };
   app.act = function (name, x) {
     if (!G || G.over) return;
     var units = selOwn('unit'), blds = selOwn('bld');
@@ -185,11 +189,20 @@
     resize();
     R.UI.showScreen('game');
   };
+  // Start z ekranem ładowania: wypalanie grafiki trwa chwilę, więc najpierw pokazujemy komunikat.
+  app.beginGame = function (c) {
+    var ld = document.getElementById('loading');
+    if (!ld) { app.startGame(c); return; }
+    ld.classList.remove('hidden');
+    window.setTimeout(function () {
+      try { app.startGame(c); } finally { ld.classList.add('hidden'); }
+    }, 40);
+  };
   app.toMenu = function () {
     G = null; screen = 'menu';
     R.UI.showScreen('menu');
   };
-  app.restart = function () { if (cfg) app.startGame(cfg); };
+  app.restart = function () { if (cfg) app.beginGame(cfg); };
 
   // Symulacja bez pętli klatek (do testów i skryptów).
   app.debugRun = function (seconds) {
@@ -201,11 +214,14 @@
 
   function resize() {
     if (!canvas) return;
-    var w = window.innerWidth, h = window.innerHeight;
-    canvas.width = w;
-    canvas.height = h - BOTTOM;
-    canvas.style.height = (h - BOTTOM) + 'px';
-    if (renderer) renderer.resize(canvas.width, canvas.height);
+    // Płótno ma rozdzielczość ekranu (do 2x na ekranach o dużej gęstości), a renderer liczy w pikselach CSS.
+    var w = window.innerWidth, h = window.innerHeight, dpr = Math.min(2, window.devicePixelRatio || 1);
+    cssW = w; cssH = Math.max(50, h - BOTTOM);
+    canvas.width = Math.round(cssW * dpr);
+    canvas.height = Math.round(cssH * dpr);
+    canvas.style.width = cssW + 'px';
+    canvas.style.height = cssH + 'px';
+    if (renderer) renderer.resize(cssW, cssH, dpr);
   }
 
   // Przewijanie obrazu: strzałki i krawędź ekranu. Prędkość w pikselach ekranu na sekundę
@@ -218,8 +234,8 @@
     if (S.keys.ArrowDown) dy += sp;
     if (S.inside && !S.drag) {
       var edge = 14;
-      if (S.mx < edge) dx -= sp; else if (S.mx > canvas.width - edge) dx += sp;
-      if (S.my < edge) dy -= sp; else if (S.my > canvas.height - edge) dy += sp;
+      if (S.mx < edge) dx -= sp; else if (S.mx > cssW - edge) dx += sp;
+      if (S.my < edge) dy -= sp; else if (S.my > cssH - edge) dy += sp;
     }
     // Strzałka w lewo przesuwa kamerę w lewo, czyli obraz w prawo: stąd znak minus.
     if (dx || dy) renderer.panPx(-dx, -dy);
@@ -247,7 +263,8 @@
     canvas.addEventListener('wheel', function (e) {
       if (screen !== 'game' || !renderer) return;
       e.preventDefault();
-      renderer.zoom(e.deltaY);
+      var zp = canvasPos(e);
+      renderer.zoom(e.deltaY, zp.x, zp.y);
     }, { passive: false });
     canvas.addEventListener('mousedown', function (e) {
       if (screen !== 'game' || !G) return;
