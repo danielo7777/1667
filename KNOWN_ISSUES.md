@@ -18,17 +18,18 @@ Do tego czasu skrypty `build_game.bat` i `run_game.bat` **nie istnieją**, bo ni
 ### 2. Brak paczki Windows
 Zależy od punktu 1.
 
-## Grafika (widok izometryczny 2.5D, Canvas 2D)
-- Świat rysuje się na **Canvas 2D**, bez WebGL. Przeglądarka bez kontekstu 2D nie uruchomi bitwy: po kliknięciu „Rozpocznij bitwę” pojawi się komunikat w menu. Tej ścieżki nie sprawdzono.
-- **Grafika jest proceduralna.** Teren, budynki, rusztowania, jednostki, drzewa i złoża rysuje kod w `web/js/art.js` (linie, elipsy, gradienty). Nie ma plików graficznych ani grafika, który by je malował ręcznie. Styl jest spójny i czytelny, ale detale są prostsze niż w dopracowanych grach tego typu.
-- **Brak kościołów i zamków.** Gra nie ma takich budynków (lista w BUILDINGS.md). Dodanie ich do listy zmieniłoby budynki, ekonomię i AI, a to było poza zakresem tej zmiany. Patrz TASKS.md.
-- **Animacje są proste.** Pieszy ma dwie klatki kroku, konie dwie, bez animacji ataku i śmierci.
-- **Brak cieni rzucanych.** Pod obiektami są plamy cienia. Teren jest płaski: wysokość nie wpływa na rzut ani na ruch. Głazy na skałach są rysunkiem, nie przeszkodą wysokości.
-- **Jednostki za budynkiem są półprzezroczyste** na wierzchu, żeby ich nie stracić z oczu. To rozwiązanie uproszczone, a nie prawdziwe prześwitywanie dachu.
-- **Mgła wojny działa z rozdzielczością jednego kafelka**: granice odkrycia są ostre, bez miękkiego przejścia.
-- **Wybór obiektu** sprawdza kształt sprite'a (maska alfa) dla budynków i drzew, a dla jednostek prostokąt wokół sylwetki. Na krawędziach może trafić obok rysunku.
-- **Zoom działa wokół środka ekranu**, nie wokół kursora.
-- **Brak skalowania do gęstości pikseli.** Na ekranach HiDPI (Retina) obraz może być mniej ostry, bo płótno ma rozmiar w pikselach CSS.
+## Grafika (sprite'y wypalane z modeli 3D, Canvas 2D)
+- **Start rozgrywki trwa 2–3 s** (zmierzone 2,3–2,5 s w headless Chrome). W tym czasie strona maluje teren i wypala budynki, a na ekranie jest plansza „Przygotowanie pola bitwy…”. Strona wtedy nie reaguje.
+- **Klatki animacji jednostek dopiekają się w tle.** Przez pierwsze sekundy po pojawieniu się nowego typu jednostki widać jej uproszczoną animację (najbliższa gotowa klatka), aż wypalą się wszystkie kierunki.
+- **Kościół i zamek są tylko krajobrazem.** Stoją w pasie za granicą mapy, razem z wiatrakiem i chatami. Nie są budynkami gracza: dodanie ich do listy budynków zmieniłoby ekonomię i AI.
+- **Grafikę tworzy kod, nie grafik.** Modele są zbudowane z prostych brył z proceduralnymi fakturami. Twarzy, dłoni i drobnych detali postaci nie widać, a przy największym zbliżeniu widać uproszczenia.
+- **Cienie nie padają z obiektu na obiekt.** Każdy sprite ma własny cień na ziemi; cień drzewa nie kładzie się na ścianie budynku, a cień jednostki może zajść na obiekt za nią.
+- **Kolejność rysowania liczy się od środka obiektu.** Przy dużych budynkach jednostka tuż przy narożniku może zostać narysowana w złej kolejności.
+- **Teren jest płaski** i ma rozdzielczość 64×32 px na kafelek. Na ekranach o dużej gęstości pikseli teren jest powiększany i mniej ostry niż sprite'y.
+- **Pamięć**: teren zajmuje ok. 26 MB, a atlasy klatek po 4 MB na stronę. W dłuższej grze dwóch frakcji zmierzono 3 strony; górnej granicy przy czterech frakcjach nie mierzono.
+- **Animacje**: marsz, atak, praca i śmierć. Brak animacji bezczynności i osobnych animacji ładowania broni.
+- **Zniszczony budynek znika** w dymie i zostawia wypalony ślad, bez gruzów.
+- **Przeglądarka bez Canvas 2D** nie uruchomi bitwy: pojawi się komunikat w menu. Tej ścieżki nie sprawdzono.
 - **Czas na prawdziwym sprzęcie nie jest zmierzony.** Pomiary z headless Chrome są w TEST_REPORT.md.
 
 ## Ograniczenia gry
@@ -45,7 +46,7 @@ Zależy od punktu 1.
 ## Ograniczenia środowiska testowego
 - Testy E2E uruchamiano tylko na headless Chrome 153 w Linuksie. Firefox, Safari, Edge i Chrome na Windows/macOS nie były sprawdzane.
 - Brak wsparcia dotyku i urządzeń mobilnych. Sterowanie zakłada mysz i klawiaturę.
-- Oceny wizualnej dokonano na zrzutach z headless Chrome, nie na ekranie użytkownika.
+- Oceny wizualnej dokonano na zrzutach z headless Chrome, nie na ekranie użytkownika. Animacji w ruchu nie oglądano: sprawdzono pojedyncze klatki.
 
 ## Dystrybucja
 - `dist/` jest w `.gitignore`. Plik `dist/index.html` powstaje lokalnie przez `scripts/build_web.sh`.

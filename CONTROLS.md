@@ -34,13 +34,16 @@ Prawy przycisk działa kontekstowo, w zależności od tego, co jest pod kursorem
 Widok przesuwa się też, gdy kursor jest przy krawędzi ekranu. Szybkość ustawiasz w Opcjach (wolne, normalne, szybkie). Jest liczona w pikselach ekranu na sekundę, więc przybliżenie nie zmienia tempa ruchu na ekranie.
 
 ## Widok izometryczny
-- **Kółko myszy**: przybliża i oddala widok, w zakresie od 0,55× do 1,7×. Widok nie obraca się: kamera patrzy zawsze pod tym samym kątem izometrycznym.
-- **Klik**: wybiera jednostkę lub budynek, którego rysunek jest pod kursorem. Dla jednostek liczy się sylwetka, dla budynków kształt bryły albo jego obrys na ziemi.
-- **Kolory frakcji**: pod każdą jednostką i pod każdym budynkiem rysowany jest pierścień lub obrys w kolorze właściciela. W górnym pasku widać nazwę i kolor twojej frakcji.
-- **Zaznaczenie**: zielony pierścień lub obrys oznacza twoje obiekty, czerwony wrogie.
-- **Paski**: zdrowie nad obiektami, postęp budowy i kolejka produkcji (niebieski pasek) rysowane są na ekranie nad budynkami.
-- **Jednostki za budynkiem**: gdy budynek lub drzewo zasłania jednostkę, jednostka jest dorysowana na wierzchu, półprzezroczyście, żeby nie zniknęła z widoku.
-- **Mgła wojny**: nieodkryte tereny są czarne, odkryte, ale poza zasięgiem wzroku, są przyciemnione. Jednostki poza zasięgiem nie są rysowane.
+- **Kółko myszy**: przybliża i oddala widok w zakresie od 0,6× do 1,5×. Punkt pod kursorem zostaje pod kursorem. Widok nie obraca się.
+- **Klik**: wybiera jednostkę lub budynek pod kursorem. Dla jednostek liczy się prostokąt wokół sylwetki, dla budynków i zasobów zajęte kafelki albo kształt rysunku.
+- **Barwy graczy**: jednostki noszą stroje w barwie gracza, a budynki mają jego chorągwie, okiennice i drzwi. Gdy obaj gracze mają tę samą frakcję, drugi dostaje barwę zastępczą.
+- **Zaznaczenie**: jasny pierścień pod własną jednostką lub obrys własnego budynku, czerwony dla wrogich. Zaznaczony budynek pokazuje punkt zbiórki chorągiewką.
+- **Rozkazy**: prawy klik zostawia na ziemi krótki znacznik (zielony marsz, czerwony atak, złoty zbiór).
+- **Paski**: zdrowie nad obiektami, postęp budowy (złoty) i kolejka produkcji (niebieski) nad budynkami.
+- **Jednostki za budynkiem lub drzewem** widać jako sylwetkę w barwie gracza.
+- **Stan budynków**: uszkodzony budynek dymi, mocno uszkodzony płonie. Budowa przechodzi trzy etapy: fundament, szkielet, więźba z rusztowaniem.
+- **Mgła wojny**: nieodkryte tereny są czarne, odkryte poza zasięgiem wzroku przyciemnione, a granice są miękkie.
+- **Granica mapy**: za nią teren jest wyraźnie ciemniejszy. Las, kościół, zamek, wiatrak i chaty za granicą to tylko krajobraz: nie da się tam wejść ani niczego zaznaczyć.
 
 ## Budowa
 1. Zaznacz co najmniej jednego pracownika.

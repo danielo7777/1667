@@ -23,7 +23,7 @@ Sterowanie: [CONTROLS.md](CONTROLS.md).
 scripts/run_tests.sh
 ```
 
-Uruchamia składnię modułów, 26 testów logiki w Node oraz test E2E w headless Google Chrome (46 sprawdzeń, kliknięcia i klawisze przez protokół DevTools). Wyniki i to, czego testy nie obejmują: [TEST_REPORT.md](TEST_REPORT.md).
+Uruchamia składnię modułów, 26 testów logiki w Node oraz test E2E w headless Google Chrome (50 sprawdzeń, kliknięcia i klawisze przez protokół DevTools). Wyniki i to, czego testy nie obejmują: [TEST_REPORT.md](TEST_REPORT.md).
 
 ## Struktura repozytorium
 
@@ -33,8 +33,11 @@ Uruchamia składnię modułów, 26 testów logiki w Node oraz test E2E w headles
 | `web/js/map.js` | Generator map, kafelki, A* (ścieżki), spójność map |
 | `web/js/game.js` | Silnik: stan, rozkazy, ekonomia, walka, mgła wojny, zwycięstwo |
 | `web/js/ai.js` | Przeciwnik komputerowy (korzysta wyłącznie z publicznego API silnika) |
-| `web/js/art.js` | Grafika proceduralna: teren, budynki, rusztowania, jednostki, drzewa i złoża rysowane kodem na Canvas |
-| `web/js/render.js` | Renderowanie izometryczne 2.5D na Canvas 2D: teren, mgła wojny, sprite'y sortowane po głębokości, paski, minimapa |
+| `web/js/bake.js` | Programowy renderer 3D do wypalania sprite'ów: bufor głębi, cienie rzucane, okluzja otoczenia, proceduralne materiały |
+| `web/js/models.js` | Modele 3D budynków czterech frakcji, placów budowy, drzew, skał, złóż i krajobrazu za granicą mapy |
+| `web/js/units.js` | Modele 3D ludzi, koni i armat z pozami animacji (marsz, atak, praca, śmierć) |
+| `web/js/art.js` | Pamięć sprite'ów, atlasy klatek jednostek wypalane w tle, malowanie terenu, ikony interfejsu |
+| `web/js/render.js` | Renderowanie izometryczne 2.5D na Canvas 2D: woda, teren, sprite'y po głębokości, cząstki, chorągwie, mgła, minimapa |
 | `web/js/ui.js` | Menu, panel poleceń, HUD, ekran końca gry |
 | `web/js/app.js` | Sterowanie myszą i klawiaturą, pętla klatek, start i koniec rozgrywki |
 | `web/index.html` | Szkielet strony i style |
@@ -58,4 +61,4 @@ Uruchamia składnię modułów, 26 testów logiki w Node oraz test E2E w headles
 
 ## Ważne
 
-Gra nie zawiera żadnych zasobów z Warcraft II, Age of Empires ani innych chronionych gier. Wszystkie grafiki powstają proceduralnie, kodem rysującym na Canvas (`web/js/art.js`), a dźwięku jeszcze nie ma.
+Gra nie zawiera żadnych zasobów z Warcraft II, Age of Empires ani innych chronionych gier. Wszystkie grafiki powstają w przeglądarce: własne modele 3D (`web/js/models.js`, `web/js/units.js`) są wypalane do sprite'ów przez własny renderer (`web/js/bake.js`). Nie ma plików graficznych ani dźwięku.

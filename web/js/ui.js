@@ -241,13 +241,11 @@
           if (b.only && b.only !== P.faction) return '';
           return '<button class="tile" data-act="act" data-arg="build" data-x="' + t + '" title="' + esc(b.name + ' — ' + costText(b.cost)) + '">' + icon('bld', t, G.me, G, 56) + '<span>' + esc(b.name) + '</span></button>';
         }).join('') + '</div></div>';
-        html += '<div class="grp"><h5>Pracownicy</h5><div class="btns"><button data-act="act" data-arg="return" title="Oddaj niesione surowce">Wróć z surowcami</button></div></div>';
       }
-      if (military.length) {
-        html += '<div class="grp"><h5>Wojsko</h5><div class="btns"><button data-act="act" data-arg="attack" title="Klawisz A">Atak (A)</button>' +
-          '<button data-act="act" data-arg="hold" title="Klawisz H">Trzymaj pozycję (H)</button></div></div>';
-      }
-      html += '<div class="grp"><div class="btns"><button data-act="act" data-arg="stop" title="Klawisz S">Zatrzymaj (S)</button></div></div>';
+      html += '<div class="grp"><h5>Rozkazy</h5><div class="btns">' +
+        (workers.length ? '<button data-act="act" data-arg="return" title="Oddaj niesione surowce">Wróć z surowcami</button>' : '') +
+        (military.length ? '<button data-act="act" data-arg="attack" title="Klawisz A">Atak (A)</button><button data-act="act" data-arg="hold" title="Klawisz H">Trzymaj pozycję (H)</button>' : '') +
+        '<button data-act="act" data-arg="stop" title="Klawisz S">Zatrzymaj (S)</button></div></div>';
     } else if (blds.length === 1) {
       var b = blds[0];
       if (!b.complete) {

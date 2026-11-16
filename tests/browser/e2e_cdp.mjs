@@ -200,10 +200,17 @@ async function run(c) {
 
   // Kółko myszy przybliża kamerę (w górę = bliżej).
   const zoom0 = await c.eval('RZ.App.focus().zoom');
-  await c.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 640, y: 300, deltaX: 0, deltaY: -300 });
+  const under0 = await c.eval('RZ.App.state().renderer.worldOf(400, 200)');
+  await c.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 400, y: 200, deltaX: 0, deltaY: -300 });
   await sleep(150);
   const zoom1 = await c.eval('RZ.App.focus().zoom');
   check('mouse wheel zooms the camera', zoom1 > zoom0, zoom0.toFixed(3) + ' -> ' + zoom1.toFixed(3));
+  const under1 = await c.eval('RZ.App.state().renderer.worldOf(400, 200)');
+  check('zoom keeps the point under the cursor', Math.hypot(under1.x - under0.x, under1.y - under0.y) < 0.05, JSON.stringify([under0, under1]));
+  check('loading screen is hidden during play', await c.eval(`document.getElementById('loading').classList.contains('hidden')`));
+  const art = await c.eval('RZ.App.renderStats()');
+  check('unit animation frames are baked into atlases', art.baked > 0 && art.atlasPages >= 1, JSON.stringify(art));
+  check('command icons are baked images', await c.eval(`(() => { const im = document.querySelector('#cmds [data-arg="train"] img'); return !!im && im.src.indexOf('data:image/png') === 0; })()`));
   await center(c, s0.hx, s0.hy);
   await sleep(120);
 

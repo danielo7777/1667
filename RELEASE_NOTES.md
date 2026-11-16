@@ -1,3 +1,28 @@
+# Wydanie 0.4.0-web (grafika wypalana z modeli 3D)
+
+## Co się zmieniło
+- **Nowy potok graficzny.** Gra buduje w przeglądarce własne modele 3D i wypala je do sprite'ów własnym rendererem programowym: z cieniami rzucanymi, okluzją otoczenia i fakturami tynku, muru pruskiego, bali, kamienia, strzechy, gontu i dachówki. Tak powstawała grafika klasycznych RTS-ów, tylko tutaj dzieje się to przy starcie gry. Plików graficznych nadal nie ma.
+- **Architektura czterech frakcji.** Rzeczpospolita: dwór z alkierzami, łamanym dachem polskim i wieżyczką z hełmem, baszta z hurdycją. Kozacy: obóz za palisadą z kureniem, wieża na palach, tabor z wozów. Szwedzi: czerwony dwór z miedzianym dachem, kamienna wieża. Moskwa: gród z basztą bramną i kopułką, baszta z bali.
+- **Jednostki z animacjami w 8 kierunkach.** Marsz, atak (zamach, pchnięcie piką, strzał z muszkietu, odrzut armaty), praca (rąbanie, kopanie, budowa), noszenie drewna i złota, śmierć. Husaria ma skrzydła i kopie z proporcami, Kozacy szarawary, Szwedzi moriony i piki, Moskwa kaftany i spiczaste czapki. Polegli zostają chwilę na ziemi.
+- **Teren.** Malowany piksel po pikselu: trawa w wielu odcieniach, pola uprawne, wydeptane trakty między siedzibami i do złóż, piaszczyste brzegi z trzcinami, runo leśne, kwiaty i kamienie. Woda faluje. Lasy dzielą się na bory i lasy liściaste.
+- **Efekty.** Dym z kominów, ogień w kuźni, dym i błysk wystrzałów, lecące kule, wybuchy, płonące budynki, powiewające chorągwie w barwach gracza, pnie po ściętych drzewach.
+- **Budowa w trzech etapach**: fundament, szkielet, więźba z rusztowaniem.
+- **Krajobraz za granicą mapy**: las, drewniany kościół, zamek, wiatrak i chaty. To tylko tło.
+- **Mgła wojny** ma miękkie krawędzie i płynnie się odsłania.
+- **Interfejs.** Menu z ilustracją, pasek zasobów z ikonami, portret zaznaczonego obiektu z paskiem życia, przyciski budowy i szkolenia z ikonami wypalonymi z modeli, plansza ładowania.
+- **Kamera i ekran.** Zoom wokół kursora (0,6×–1,5×), płótno w rozdzielczości ekranu do 2× (HiDPI), znaczniki rozkazów na ziemi.
+- **Bez zmian w zasadach gry.** `game.js`, `ai.js` i `map.js` nie zmieniły się. W `data.js` zmienił się tylko numer wersji.
+
+## Jakość
+- 26 testów logiki w Node: zaliczone.
+- 50 sprawdzeń E2E w headless Chrome: zaliczone, bez błędów JS.
+- Zrzuty z rozgrywki i arkusze sprite'ów oglądano ręcznie. Wygląd nie został sprawdzony na prawdziwym ekranie, a animacji nie oglądano w ruchu.
+
+## Czego w tym wydaniu nie ma
+- Kościoła i zamku jako budynków gracza: są tylko w krajobrazie.
+- Wersji desktopowej na Stratagus ani paczki Windows (KNOWN_ISSUES.md, punkt 1 i 2).
+- Dźwięku, zapisu gry i misji 2–8.
+
 # Wydanie 0.3.0-web (widok izometryczny 2.5D)
 
 ## Co się zmieniło

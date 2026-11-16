@@ -1,90 +1,73 @@
-# Raport testów: wersja 0.3.0-web (widok izometryczny 2.5D)
+# Raport testów: wersja 0.4.0-web (grafika wypalana z modeli 3D)
 
 Każdy wynik poniżej pochodzi z faktycznego uruchomienia w tym środowisku. Nic nie jest oznaczone jako sprawdzone, jeśli nie zostało uruchomione.
 
 ## Środowisko
-- Linux, Node.js 22, Google Chrome 153 (headless). Renderowanie na Canvas 2D, rasteryzacja programowa, bez karty graficznej.
-- Komenda zbiorcza: `scripts/run_tests.sh`.
+- Linux, Node.js 22, Google Chrome 153 (headless). Canvas 2D z rasteryzacją programową, bez karty graficznej.
+- Komenda zbiorcza: `scripts/run_tests.sh` (kod wyjścia 0).
 
 ## 1. Składnia modułów
-`node --check` dla wszystkich modułów w `web/js/` (8 plików składanych przez `tools/build_web.py`: `data.js`, `map.js`, `game.js`, `ai.js`, `art.js`, `render.js`, `ui.js`, `app.js`): **OK**.
+`node --check` dla 11 modułów w `web/js/` (`data.js`, `map.js`, `game.js`, `ai.js`, `bake.js`, `models.js`, `units.js`, `art.js`, `render.js`, `ui.js`, `app.js`): **OK**.
 
 ## 2. Testy logiki silnika (Node)
 `node tests/run_tests.js`: **26 zaliczonych, 0 nieudanych**.
 
-Testy ładują `data.js`, `map.js`, `game.js` i `ai.js`. Moduły grafiki (`art.js`, `render.js`) nie są w nich ładowane; sprawdza je test E2E poniżej.
+Testy ładują `data.js`, `map.js`, `game.js` i `ai.js`. Moduły grafiki nie są w nich ładowane; sprawdza je test E2E.
 
-Zmiana nie dotyka symulacji. `game.js`, `ai.js` i `map.js` nie zmieniły się wcale, a w `data.js` zmienił się tylko numer wersji (`0.2.0` → `0.3.0`).
+Zmiana nie dotyka symulacji. `game.js`, `ai.js` i `map.js` nie zmieniły się wcale, a w `data.js` zmienił się tylko numer wersji.
 
-Obejmują:
-- **dane**: kompletność frakcji, jednostek elitarnych i budynków szkoleniowych, poprawność wymagań, identyfikatorów i polskich znaków w UTF-8,
-- **mapy**: połączenie baz lądem, złoża i drzewa w zasięgu bazy, A* (droga na pustym polu i omijanie ściany),
-- **ekonomię i budowę**: ścinanie drzew, zbiór złota, folwark produkujący żywność, chata zwiększająca podaż, koszty i wymagania budynków,
-- **produkcję i walkę**: szkolenie w ratuszu i koszarach, atak piechoty, szarża husarska,
-- **AI**: zbiór surowców i budowa wojska w 3 minuty, budowa koszar i kuźni przez AI kozaków w 7 minut, partie AI kontra AI kończące się zwycięzcą (kilka ustawień, do 25 min gry),
-- **misję 1**: napad najemników o czasie, zwycięstwo po odparciu napadu i spełnieniu celów, wygrana gracza sterowanego przez AI (samouczek działa).
+Obejmują: kompletność danych frakcji i budynków, mapy i A*, ekonomię i budowę, produkcję i walkę (w tym szarżę husarską), AI (budowa i wojsko, partie AI kontra AI do 25 min gry) oraz misję 1 (napad, zwycięstwo, wygrana gracza sterowanego skryptem).
 
 ## 3. Test E2E w prawdziwej przeglądarce
-`node tests/browser/e2e_cdp.mjs`: **46 sprawdzeń, 0 nieudanych, 0 błędów JS** i 0 `console.error` w trakcie przebiegu.
+`node tests/browser/e2e_cdp.mjs`: **50 sprawdzeń, 0 nieudanych, 0 błędów JS**.
 
-Test uruchamia headless Chrome przez Chrome DevTools Protocol. Kliknięcia i klawisze idą jako zdarzenia wejścia (`Input.dispatchMouseEvent`, `Input.dispatchKeyEvent`), pętla klatek działa na prawdziwym `requestAnimationFrame`. Sprawdza:
-- menu i ekrany, polski tekst, start potyczki, widoczność HUD, nazwę i kolor frakcji w górnym pasku,
+Test steruje headless Chrome przez Chrome DevTools Protocol. Kliknięcia i klawisze idą jako zdarzenia wejścia, pętla klatek działa na prawdziwym `requestAnimationFrame`. Sprawdza:
+- menu i ekrany, start potyczki przez planszę ładowania, HUD, nazwę i barwę frakcji,
 - pętlę klatek w czasie rzeczywistym (próg 20 klatek w 0,7 s) i zgodność HUD z silnikiem,
-- **scenę 2.5D**: aktywny renderer Canvas 2D, obecność płótna terenu i narysowanych sprite'ów, odczyt pikseli Ratusza (nie tła),
-- **kamerę**: kółko myszy przybliża (rośnie `focus().zoom`), strzałki przesuwają widok,
-- zaznaczanie kliknięciem, prostokątem liczonym na ekranie i grupami (Ctrl+1 / 1), czyszczenie zaznaczenia (klik na pusty teren),
-- szkolenie jednostki z panelu (kolejka i koszt),
-- rozkaz zbierania drewna prawym przyciskiem; drewno rośnie w czasie,
-- budowę domu: wybór w panelu, podgląd, klik na mapie, komunikat w logu,
-- klawiaturę: strzałki przesuwają widok, Esc czyści zaznaczenie,
-- kampanię: start misji 1, wypełnienie celów, 300 s symulacji bez fałszywego końca gry, ekran końca i „Zagraj ponownie”,
-- opcje (szybkość przewijania),
-- krótkie symulacje 90 s dla kombinacji kozacy/bug, szwedzi/puszcza, moskwa/mazowsze, rz/bug,
-- trudne AI: po 400 s symulacji buduje i szkoli w jednym przebiegu.
+- scenę: aktywny renderer, płótno terenu, narysowane sprite'y, piksele Ratusza inne niż tło,
+- kamerę: kółko myszy przybliża, **punkt pod kursorem zostaje na miejscu**, strzałki przesuwają widok,
+- grafikę: **klatki jednostek są wypalone w atlasach**, **ikony w panelu poleceń to obrazy PNG z modeli**, plansza ładowania znika,
+- zaznaczanie kliknięciem, prostokątem i grupami, czyszczenie zaznaczenia,
+- szkolenie z panelu, zbieranie drewna prawym przyciskiem, budowę chaty z podglądem,
+- kampanię: start misji 1, cele, 300 s symulacji, ekran końca i „Zagraj ponownie”,
+- opcje, krótkie symulacje 90 s dla czterech kombinacji frakcji i map, trudne AI przez 400 s.
 
-### Zmiany w teście względem 0.2.0-web
-- Usunięto sprawdzenia obrotu kamery (Q/E). Obrotu nie ma.
-- Zoom sprawdza się przez `focus().zoom` zamiast odległości 3D.
-- Próg klatek przywrócono do 20 w 0,7 s. W 0.2.0 obniżono go do 8, bo WebGL działał programowo. Renderer 2D przechodzi próg 20.
-- Usunięto flagi SwiftShader, bo Canvas 2D ich nie potrzebuje.
+Cztery sprawdzenia wyróżnione wyżej są nowe w tym wydaniu.
 
 ## 4. Błędy znalezione i naprawione w tej zmianie
-- **Zaznaczanie prostokątem nie zaznaczało jednostek** (0 jednostek w teście). Porównywano prostokąt ekranu z prostokątem w świecie, a w rzucie izometrycznym prostokąt ekranu jest rombem w świecie. Naprawiono: zaznaczenie sprawdza pozycje obiektów na ekranie. Pierwszy przebieg E2E wykrył to, a drugi scenariusz budowy, który zależał od zaznaczenia, też się nie powiódł.
-- **Jednostki stojące za Ratuszem były niewidoczne**: dach je przykrywał, a gracz nie wiedział, gdzie są jego pracownicy. Dodano dorysowanie takich jednostek na wierzchu, półprzezroczyście. Sprawdzono na zrzucie po budowie.
+- **Płynność spadła do 25 klatek/s** po dodaniu wody, mgły i winiety (test klatek: 18 zamiast 20 w 0,7 s). Profil pokazał, że czas szedł w rasteryzację pełnoekranowych warstw. Naprawiono: woda rysuje się tylko, gdy jest w kadrze, mgła skaluje się zwykłą interpolacją, winieta jest gotowym obrazem. Po zmianie: 30–34 klatki w 0,7 s.
+- **Wypalanie klatek jednostek przycinało grę** (do 35 ms na klatkę przy wielu nowych jednostkach). Ograniczono je do jednego cięższego wypalenia na klatkę i uproszczono cieniowanie małych sprite'ów.
+- **Drzewa zasłaniały pole bitwy**: zmniejszono je o ok. jedną trzecią.
+- **Panel poleceń nie mieścił przycisków** (pasek przewijania, ucięty „Zatrzymaj”): rozkazy trafiły do jednego rzędu, a kafle budowy do jednego wiersza.
+- **Nowe sprawdzenie E2E odznaczało Ratusz** i psuło kolejny krok testu. Błąd był w teście, nie w grze; poprawiono test.
 
 ## 5. Ocena wizualna
-Zrzuty oglądano ręcznie, bo test E2E nie ocenia wyglądu. Obejrzano: start gry, zbieranie, budowę (z jednostkami za dachem), misję z wrogiem, podgląd budowy (czerwony przy kolizji z Ratuszem) i arkusz wszystkich sprite'ów: jednostki czterech frakcji, budynki, drzewa i złoża.
+Test E2E nie ocenia wyglądu, więc zrzuty oglądano ręcznie:
+- arkusze wszystkich budynków czterech frakcji i jednostek w 8 kierunkach, klatki marszu, ataku, pracy i śmierci,
+- rozgrywkę: start, zbieranie, budowę, bitwę ze strzelaniem i poległymi, rozbudowaną bazę AI po 235 s, atak na obóz gracza,
+- rzekę z brodem, krajobraz za granicą (kościół, zamek, wioska), menu, HUD z portretami,
+- ekran o gęstości pikseli 2× (2200×1400 px).
 
-Wnioski:
-- Frakcje różnią się kolorem płaszcza, nakryciem głowy i kolorem dachu budynków: czerwony Rzeczpospolita, niebieski Kozacy, granatowy Szwedzi, zielony Moskwa.
-- Husaria ma skrzydła, a artyleria obsługę przy lawecie. Jednostki da się odróżnić po sylwetce.
-- Słabości: rusztowanie na budowie przypomina płot, postacie są małe przy zbliżeniu, cienie są plamami.
-
-Zmiany po przeglądzie zrzutów: dodano kontrast przycisków i cień tekstu w pasku górnym, złotą ramkę minimapy, znacznik frakcji w górnym pasku.
+Nie oglądano animacji w ruchu (tylko pojedyncze klatki) ani obrazu na prawdziwym monitorze.
 
 ## 6. Czas
-Pomiary z jednej przeglądarki w headless Chrome, na rasteryzacji programowej. To nie benchmark i nie mówi nic pewnego o wydajności na sprzęcie gracza.
+Pomiary z headless Chrome na rasteryzacji programowej, bez karty graficznej. To nie jest benchmark sprzętu gracza.
 
-Symulacja (bez zmian względem 0.1.0 i 0.2.0):
-- 400 s symulacji, AI trudny: **182 ms**.
-- 90 s symulacji, cztery kombinacje frakcji i map: **32–66 ms** każda.
+- Start rozgrywki (malowanie terenu, wypalenie budynków i przyrody, ikony): **2,2–2,5 s**. Strona wtedy nie reaguje i pokazuje planszę ładowania.
+- Klatki w pierwszych 0,7 s po starcie: **30–34** (42–48 klatek/s). W kolejnych 3 s: **161–175** (53–58 klatek/s).
+- Jedno wywołanie `draw` z pełną rasteryzacją, 205 sprite'ów w kadrze mapy 52×38: **15–18 ms**. Sam JavaScript klatki (`frameMs`): **9–11 ms**.
+- Wypalenie jednej klatki jednostki: średnio **3,4–6 ms** w dłuższych przebiegach, do 11 ms dla pierwszych klatek po starcie; najwyżej jedno cięższe wypalenie na klatkę obrazu.
+- Symulacja bez zmian: 400 s gry z trudnym AI mieści się w limicie testu (poniżej 20 s; w poprzednich wydaniach ok. 0,2 s).
+- Rozmiar `dist/index.html`: 297 KB.
 
-Rysowanie, Canvas 2D, płótno 1280×632:
-- start rozgrywki na mapie 52×38 (malowanie terenu i obiektów startowych): **ok. 490 ms**,
-- pierwsza klatka (generowanie sprite'ów): **ok. 65 ms**,
-- ustalona klatka, 256 obiektów na mapie tuż po starcie: **ok. 2,5 ms** czasu JavaScript jednego wywołania `draw`; pierwsza klatka po 300 s symulacji: ok. 4,5 ms,
-- ta sama scena z wymuszoną synchronizacją z rasteryzatorem (`readPixels`): **ok. 12 ms** dla 214 obiektów, 22 jednostek i zoomu 1.
-
-Nie mierzono na prawdziwej karcie graficznej ani na prawdziwym ekranie. Pełna klatka z synchronizacją (ok. 12 ms) mieści się w budżecie 16 ms dla 60 klatek na sekundę, ale tylko w tym środowisku, bez karty graficznej.
+Nie mierzono na prawdziwej karcie graficznej, na słabym sprzęcie ani zużycia pamięci w długiej grze czterech frakcji.
 
 ## 7. Czego testy nie obejmują
-- **Wyglądu na prawdziwym ekranie gracza.** Zrzuty pochodzą z programowego rasteryzatora.
-- **Płynności na słabym sprzęcie i na ekranach HiDPI.** Płótno nie jest skalowane do gęstości pikseli.
-- **Ścieżki bez Canvas 2D.** Komunikat w menu, gdy kontekst 2D nie działa, nie jest testowany.
-- **Dokładności wyboru na krawędziach sprite'ów.** Wybór sprawdza maskę alfa i prostokąt, ale nie ma testu, który by to mierzył.
+- **Wyglądu i płynności na sprzęcie gracza.** Wszystko pochodzi z headless Chrome.
+- **Animacji w ruchu** i poprawności kierunku patrzenia jednostek w każdej sytuacji.
+- **Zużycia pamięci** przy wielu typach jednostek naraz (atlasy rosną w trakcie gry).
+- **Ścieżki bez Canvas 2D** (komunikat w menu).
 - **Przeglądarek innych niż Chrome 153** (Firefox, Safari, Edge).
-- **Ręcznej gry w misji 1 od początku do zwycięstwa.** Zwycięstwo jest sprawdzone w testach logiki, a gracz był w nich sterowany przez skrypt.
-- Misji 2–8, bo nie są jeszcze grywalne.
-- Dotyku, urządzeń mobilnych, długich gier (ponad godzinę gry) i dźwięku, którego nie ma.
+- **Ręcznej gry w misji 1 od początku do zwycięstwa.** Zwycięstwo sprawdzają testy logiki ze skryptem w roli gracza.
+- Misji 2–8 (nie są grywalne), dotyku, urządzeń mobilnych, gier dłuższych niż godzina, dźwięku (nie ma go).
 - Wersji desktopowej (Stratagus): nie zbudowana, patrz KNOWN_ISSUES.md.
-- Kościołów i zamków: nie ma ich w grze, więc nie ma czego testować.
