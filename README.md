@@ -1,0 +1,60 @@
+# Rzeczpospolita 1667: Ogień i Stal
+
+Strategia czasu rzeczywistego w klimacie XVII-wiecznej Rzeczypospolitej. Gra powstała w wersji **przeglądarkowej**: jeden plik HTML, bez serwera, bez zewnętrznych zasobów.
+
+## Stan projektu (przeczytaj najpierw)
+
+- **Wersja przeglądarkowa: grywalna.** Potyczka (4 frakcje, 3 mapy, 3 poziomy AI) oraz misja 1 kampanii.
+- **Wersja desktopowa na silniku Stratagus: nie została zbudowana.** Brakowało bibliotek SDL2 i Lua w środowisku, w którym powstał kod, a instalacja pakietów była tam zablokowana. Szczegóły w [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
+- **Kampania: 1 z 8 misji grywalna.** Pozostałe opisane w [CAMPAIGN.md](CAMPAIGN.md) jako zaplanowane.
+
+## Jak zagrać
+
+1. Zbuduj wersję przeglądarkową: `scripts/build_web.sh` (powstaje `dist/index.html`).
+2. Otwórz `dist/index.html` w przeglądarce albo uruchom `scripts/run_web.sh`.
+
+Wymagania: aktualna przeglądarka z obsługą Canvas (Chrome, Edge, Firefox). Do budowania wystarczy Python 3.
+
+Sterowanie: [CONTROLS.md](CONTROLS.md).
+
+## Testy
+
+```
+scripts/run_tests.sh
+```
+
+Uruchamia składnię modułów, 26 testów logiki w Node oraz test E2E w headless Google Chrome (42 sprawdzenia, kliknięcia i klawisze przez protokół DevTools). Wyniki i to, czego testy nie obejmują: [TEST_REPORT.md](TEST_REPORT.md).
+
+## Struktura repozytorium
+
+| Ścieżka | Zawartość |
+|---|---|
+| `web/js/data.js` | Dane gry: jednostki, budynki, frakcje, technologie, mapy, misje (jedyne źródło liczb) |
+| `web/js/map.js` | Generator map, kafelki, A* (ścieżki), spójność map |
+| `web/js/game.js` | Silnik: stan, rozkazy, ekonomia, walka, mgła wojny, zwycięstwo |
+| `web/js/ai.js` | Przeciwnik komputerowy (korzysta wyłącznie z publicznego API silnika) |
+| `web/js/render.js` | Rysowanie na Canvas: teren, grafika proceduralna, mgła, minimapa |
+| `web/js/ui.js` | Menu, panel poleceń, HUD, ekran końca gry |
+| `web/js/app.js` | Sterowanie myszą i klawiaturą, pętla klatek, start i koniec rozgrywki |
+| `web/index.html` | Szkielet strony i style |
+| `tools/build_web.py` | Składa wszystkie moduły w jeden plik `dist/index.html` |
+| `tests/run_tests.js` | Testy logiki silnika (Node, bez zależności) |
+| `tests/browser/e2e_cdp.mjs` | Test E2E w Chrome przez CDP |
+| `scripts/` | Skrypty: budowanie, uruchamianie, testy |
+
+## Dokumentacja
+
+- [CONTROLS.md](CONTROLS.md): sterowanie
+- [FACTIONS.md](FACTIONS.md): frakcje i jednostki
+- [BUILDINGS.md](BUILDINGS.md): budynki i technologie
+- [CAMPAIGN.md](CAMPAIGN.md): kampania i misje
+- [TEST_REPORT.md](TEST_REPORT.md): wyniki testów
+- [KNOWN_ISSUES.md](KNOWN_ISSUES.md): znane ograniczenia i blokery
+- [PROGRESS.md](PROGRESS.md), [TASKS.md](TASKS.md): stan prac i plan
+- [RELEASE_NOTES.md](RELEASE_NOTES.md): zmiany w wydaniu
+- [AGENTS.md](AGENTS.md): zasady dla agentów pracujących nad kodem
+- [LICENSES.md](LICENSES.md), [CREDITS.md](CREDITS.md): licencje i autorstwo
+
+## Ważne
+
+Gra nie zawiera żadnych zasobów z Warcraft II ani innych chronionych gier. Wszystkie grafiki powstają proceduralnie z prymitywów rysunkowych, a dźwięku jeszcze nie ma.
