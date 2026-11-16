@@ -13,7 +13,7 @@ Strategia czasu rzeczywistego w klimacie XVII-wiecznej Rzeczypospolitej. Gra pow
 1. Zbuduj wersję przeglądarkową: `scripts/build_web.sh` (powstaje `dist/index.html`).
 2. Otwórz `dist/index.html` w przeglądarce albo uruchom `scripts/run_web.sh`.
 
-Wymagania: aktualna przeglądarka z obsługą Canvas (Chrome, Edge, Firefox). Do budowania wystarczy Python 3.
+Wymagania: aktualna przeglądarka z obsługą WebGL (Chrome, Edge, Firefox). Bez WebGL bitwa się nie uruchomi (zobacz KNOWN_ISSUES.md). Do budowania wystarczy Python 3.
 
 Sterowanie: [CONTROLS.md](CONTROLS.md).
 
@@ -23,7 +23,7 @@ Sterowanie: [CONTROLS.md](CONTROLS.md).
 scripts/run_tests.sh
 ```
 
-Uruchamia składnię modułów, 26 testów logiki w Node oraz test E2E w headless Google Chrome (42 sprawdzenia, kliknięcia i klawisze przez protokół DevTools). Wyniki i to, czego testy nie obejmują: [TEST_REPORT.md](TEST_REPORT.md).
+Uruchamia składnię modułów, 26 testów logiki w Node oraz test E2E w headless Google Chrome (47 sprawdzeń, kliknięcia i klawisze przez protokół DevTools). Wyniki i to, czego testy nie obejmują: [TEST_REPORT.md](TEST_REPORT.md).
 
 ## Struktura repozytorium
 
@@ -33,7 +33,8 @@ Uruchamia składnię modułów, 26 testów logiki w Node oraz test E2E w headles
 | `web/js/map.js` | Generator map, kafelki, A* (ścieżki), spójność map |
 | `web/js/game.js` | Silnik: stan, rozkazy, ekonomia, walka, mgła wojny, zwycięstwo |
 | `web/js/ai.js` | Przeciwnik komputerowy (korzysta wyłącznie z publicznego API silnika) |
-| `web/js/render.js` | Rysowanie na Canvas: teren, grafika proceduralna, mgła, minimapa |
+| `web/js/gl.js` | Pomocnicze funkcje WebGL: macierze, shadery, budowniczy siatek trójkątów |
+| `web/js/render.js` | Renderowanie 3D (WebGL): teren, modele proceduralne, mgła wojny, nakładka 2D, minimapa |
 | `web/js/ui.js` | Menu, panel poleceń, HUD, ekran końca gry |
 | `web/js/app.js` | Sterowanie myszą i klawiaturą, pętla klatek, start i koniec rozgrywki |
 | `web/index.html` | Szkielet strony i style |

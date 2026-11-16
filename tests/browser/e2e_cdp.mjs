@@ -33,8 +33,10 @@ function check(name, ok, detail = '') {
 // ---------- Chrome i CDP ----------
 async function launchChrome() {
   const profile = mkdtempSync(path.join(tmpdir(), 'rz_prof_'));
+  // WebGL bez karty graficznej: SwiftShader (programowy OpenGL ES) jest włączany flagami poniżej.
   const proc = spawn(CHROME, [
-    '--headless=new', '--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage', '--no-first-run',
+    '--headless=new', '--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
+    '--ignore-gpu-blocklist', '--disable-dev-shm-usage', '--no-first-run',
     `--remote-debugging-port=${PORT}`, `--user-data-dir=${profile}`, '--window-size=1280,800', 'about:blank',
   ], { stdio: 'ignore' });
   for (let i = 0; i < 100; i++) {
@@ -123,9 +125,25 @@ async function tapKey(c, key, code, vk, modifiers = 0, holdMs = 0) {
   if (holdMs) await sleep(holdMs);
   await c.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode: vk, modifiers });
 }
-// Ekran (piksele canvasu) dla punktu świata w kafelkach, przy bieżącej kamerze.
-const scr = (c, x, y) => c.eval(`(() => { const cam = RZ.App.state().renderer.cam; return { x: ${x} * RZ.TILE - cam.x, y: ${y} * RZ.TILE - cam.y }; })()`);
+// Ekran (piksele canvasu) dla punktu świata w kafelkach, na wysokości h (np. środek jednostki ~0.6).
+// Zwraca null, gdy punkt jest za kamerą lub poza ekranem.
+async function scr(c, x, y, h = 0.5) {
+  const p = await c.eval(`RZ.App.screenOf(${x}, ${y}, ${h})`);
+  if (!p) throw new Error(`punkt (${x},${y}) poza kamerą`);
+  return p;
+}
 const center = (c, x, y) => c.eval(`RZ.App.state().renderer.center(${x}, ${y})`);
+// Punkt ekranu bez żadnego obiektu pod kursorem (pusty teren).
+async function emptySpot(c) {
+  const p = await c.eval(`(() => {
+    for (let sy = 120; sy < 560; sy += 16) for (let sx = 80; sx < 1200; sx += 16) {
+      if (!RZ.App.pickScreen({ x: sx, y: sy })) return { x: sx, y: sy };
+    }
+    return null;
+  })()`);
+  if (!p) throw new Error('brak pustego punktu na ekranie');
+  return p;
+}
 const snap = async (c, name) => {
   const r = await c.send('Page.captureScreenshot', { format: 'png' });
   const file = path.join(OUT, name);
@@ -152,7 +170,9 @@ async function run(c) {
   const fa = await c.eval('RZ.App.frames()');
   await sleep(700);
   const fb = await c.eval('RZ.App.frames()');
-  check('real requestAnimationFrame loop runs', fb - fa > 20, fa + ' -> ' + fb + ' in 0.7 s');
+  // Próg 8 klatek w 0,7 s: headless Chrome renderuje WebGL programowo (SwiftShader), więc ~15–25 fps
+  // to norma w tym środowisku. Sprawdzamy, że pętla rAF działa, a nie wydajność na prawdziwej karcie.
+  check('real requestAnimationFrame loop runs', fb - fa >= 8, fa + ' -> ' + fb + ' in 0.7 s');
 
   const s0 = await c.eval(`(() => {
     const G = RZ.App.state().G;
@@ -171,14 +191,31 @@ async function run(c) {
   await sleep(350);
   check('left click selects hall', (await selIds(c)).includes(s0.hall));
   check('command panel offers train for hall', await c.eval(`!!document.querySelector('#cmds [data-arg="train"][data-x="worker"]')`));
-  const px = await c.eval(`(() => {
-    const s = RZ.App.state(), G = s.G, cam = s.renderer.cam;
-    const hall = G.bldsOf(G.me).find(b => b.type === 'hall');
-    const d = document.getElementById('game').getContext('2d').getImageData(Math.round(hall.x * RZ.TILE - cam.x), Math.round(hall.y * RZ.TILE - cam.y), 1, 1).data;
-    return Array.from(d);
-  })()`);
-  check('canvas paints the hall area (not background)', px[3] === 255 && !(px[0] === 18 && px[1] === 13 && px[2] === 9), JSON.stringify(px));
+  // Trójwymiarowa scena: WebGL działa, teren i obiekty są narysowane.
+  check('WebGL renderer is active', await c.eval('!!RZ.App.state().renderer && RZ.App.renderStats() !== null'));
+  const st = await c.eval('RZ.App.renderStats()');
+  check('3D scene has terrain and entity triangles', st.terrainTris > 1000 && st.dynamicTris > 0, JSON.stringify(st));
+  const hp3 = await scr(c, s0.hx, s0.hy, 0.9);
+  const px = await c.eval(`RZ.App.pixelAt(${hp3.x}, ${hp3.y})`);
+  check('WebGL paints the hall (not the clear colour)', px[3] === 255 && !(px[0] === 18 && px[1] === 13 && px[2] === 9), JSON.stringify(px));
   await snap(c, '01_game_start.png');
+
+  // Kółko myszy przybliża, Q/E obracają kamerę.
+  const dist0 = await c.eval('RZ.App.focus().dist');
+  await c.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 640, y: 300, deltaX: 0, deltaY: -300 });
+  await sleep(150);
+  const dist1 = await c.eval('RZ.App.focus().dist');
+  check('mouse wheel zooms the camera', dist1 < dist0, dist0.toFixed(2) + ' -> ' + dist1.toFixed(2));
+  const yaw0 = await c.eval('RZ.App.focus().yaw');
+  await tapKey(c, 'e', 'KeyE', 69);
+  await sleep(120);
+  const yaw1 = await c.eval('RZ.App.focus().yaw');
+  check('E key rotates the camera', Math.abs(yaw1 - yaw0) > 0.1, yaw0.toFixed(3) + ' -> ' + yaw1.toFixed(3));
+  await tapKey(c, 'q', 'KeyQ', 81);
+  await sleep(120);
+  check('Q key rotates the camera back', Math.abs((await c.eval('RZ.App.focus().yaw')) - yaw0) < 1e-6);
+  await center(c, s0.hx, s0.hy);
+  await sleep(120);
 
   // Szkolenie pracownika (prawdziwy klik w przycisk)
   const goldBefore = await c.eval('RZ.App.state().G.players[RZ.App.state().G.me].res.gold');
@@ -227,7 +264,8 @@ async function run(c) {
   check('box select picks several own units', sel.length >= 2 && ownUnits, sel.length + ' units');
   const groupSize = sel.length;
   await tapKey(c, '1', 'Digit1', 49, 2);
-  await click(c, 1000, 560);
+  const empty = await emptySpot(c);
+  await click(c, empty.x, empty.y);
   await sleep(200);
   check('click on empty ground clears selection', (await selIds(c)).length === 0);
   await tapKey(c, '1', 'Digit1', 49, 0);
@@ -253,8 +291,8 @@ async function run(c) {
       }
       if (!best) return null;
       s.renderer.center(best.tx, best.ty);
-      const cam = s.renderer.cam;
-      return { px: (best.tx + 1) * RZ.TILE - cam.x, py: (best.ty + 1) * RZ.TILE - cam.y };
+      const p3 = s.renderer.screenOf(best.tx + 1, best.ty + 1, 0);
+      return p3 ? { px: p3.x, py: p3.y } : null;
     })()`);
     if (!spot) break;
     await mouseMove(c, spot.px, spot.py);
@@ -268,11 +306,11 @@ async function run(c) {
   await snap(c, '03_game_build.png');
 
   // Klawiatura: strzałka przesuwa kamerę, Escape czyści zaznaczenie
-  const camX0 = await c.eval('RZ.App.state().renderer.cam.x');
+  const camX0 = await c.eval('RZ.App.focus().x');
   await tapKey(c, 'ArrowRight', 'ArrowRight', 39, 0, 400);
   await sleep(50);
-  const camX1 = await c.eval('RZ.App.state().renderer.cam.x');
-  check('arrow key scrolls camera', camX1 !== camX0, camX0 + ' -> ' + camX1);
+  const camX1 = await c.eval('RZ.App.focus().x');
+  check('arrow key scrolls camera', Math.abs(camX1 - camX0) > 0.5, camX0.toFixed(2) + ' -> ' + camX1.toFixed(2));
   await tapKey(c, 'Escape', 'Escape', 27);
   await sleep(120);
   check('Escape clears selection and mode', (await selIds(c)).length === 0 && (await c.eval('RZ.App.state().S.mode')) === null);

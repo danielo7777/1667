@@ -26,19 +26,9 @@
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   }
 
-  // Obiekt (jednostka lub budynek/zasób) pod kursorem.
+  // Obiekt (jednostka, budynek lub zasób) pod kursorem: pierwszy trafiony promieniem 3D.
   function pickAt(sx, sy) {
-    var w = world(sx, sy), best = null, bd = 0.75;
-    G.ents.forEach(function (e) {
-      if (e.kind !== 'unit' || e.dead || !G.visible(e)) return;
-      var d = Math.hypot(e.x - w.x, e.y - w.y);
-      if (d < bd) { bd = d; best = e; }
-    });
-    if (best) return best;
-    var i = Math.floor(w.x), j = Math.floor(w.y);
-    if (i < 0 || j < 0 || i >= G.map.w || j >= G.map.h) return null;
-    var ent = G.ents.get(G.map.occ[j * G.map.w + i]);
-    return ent && (ent.kind === 'bld' || ent.kind === 'res') && G.visible(ent) ? ent : null;
+    return renderer ? renderer.pick(sx, sy) : null;
   }
 
   function selectUnits(list, add) {
@@ -174,6 +164,14 @@
     G = R.createGame(c);
     overShown = false;
     renderer = R.createRenderer(canvas, G);
+    if (!renderer) {
+      // Bez WebGL nie ma czym rysować świata; zostajemy w menu z komunikatem.
+      G = null;
+      var note = document.getElementById('menu-note');
+      if (note) note.textContent = 'Ta przeglądarka nie obsługuje WebGL. Zobacz KNOWN_ISSUES.md.';
+      R.UI.showScreen('menu');
+      return;
+    }
     minimap = R.createMinimap(miniCanvas, G);
     S.sel = []; S.mode = null; S.buildType = null; S.drag = null; S.groups = {};
     R.UI.resetRound();
@@ -206,6 +204,8 @@
     if (renderer) renderer.resize(canvas.width, canvas.height);
   }
 
+  // Przewijanie w płaszczyźnie terenu: strzałki i krawędź ekranu. Prędkość w kafelkach/s
+  // rośnie razem z odległością kamery, więc przybliżenie nie spowalnia ruchu.
   function scrollCam(dt) {
     var dx = 0, dy = 0, sp = S.scroll * dt;
     if (S.keys.ArrowLeft) dx -= sp;
@@ -217,7 +217,10 @@
       if (S.mx < edge) dx -= sp; else if (S.mx > canvas.width - edge) dx += sp;
       if (S.my < edge) dy -= sp; else if (S.my > canvas.height - edge) dy += sp;
     }
-    if (dx || dy) { renderer.cam.x += dx; renderer.cam.y += dy; renderer.clampCam(); }
+    if (dx || dy) {
+      var k = renderer.zoomScale() / T;
+      renderer.pan(dx * k, -dy * k);
+    }
   }
 
   function view() {
@@ -239,6 +242,11 @@
     });
     canvas.addEventListener('mouseleave', function () { S.inside = false; });
     canvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+    canvas.addEventListener('wheel', function (e) {
+      if (screen !== 'game' || !renderer) return;
+      e.preventDefault();
+      renderer.zoom(e.deltaY);
+    }, { passive: false });
     canvas.addEventListener('mousedown', function (e) {
       if (screen !== 'game' || !G) return;
       var p = canvasPos(e);
@@ -279,6 +287,8 @@
       else if (lk === 'a') { if (selOwn('unit').some(function (u) { return u.def.role !== 'worker'; })) S.mode = 'attack'; }
       else if (lk === 's') app.act('stop');
       else if (lk === 'h') app.act('hold');
+      else if (lk === 'q') renderer.rotate(-1);
+      else if (lk === 'e') renderer.rotate(1);
       else if (k === ' ') {
         var es = selEnts();
         if (es.length) renderer.center(es[0].x, es[0].y);
@@ -313,7 +323,7 @@
       if (hudT <= 0) {
         hudT = 0.2;
         R.UI.hud(G, S, app);
-        minimap.draw(renderer.cam, renderer.vw(), renderer.vh());
+        minimap.draw(renderer);
       }
       if (G.over && !overShown) { overShown = true; R.UI.showOver(G, app); }
       frameCount++;
@@ -336,7 +346,10 @@
   app.setMode = function (m, type) { S.mode = m; S.buildType = type || null; };
   app.mouse = function (sx, sy) { S.mx = sx; S.my = sy; S.inside = true; };
   app.pickScreen = function (e) { return pickAt(e.x, e.y); };
-  app.screenOf = function (x, y) { return { x: x * T - renderer.cam.x, y: y * T - renderer.cam.y }; };
+  app.screenOf = function (x, y, h) { return renderer ? renderer.screenOf(x, y, h) : null; };
+  app.pixelAt = function (sx, sy) { return renderer ? renderer.pixelAt(sx, sy) : null; };
+  app.focus = function () { return renderer ? renderer.focus() : null; };
+  app.renderStats = function () { return renderer ? renderer.stats() : null; };
   app.canvasRect = function () { return canvas.getBoundingClientRect(); };
   app.sel = function () { return S.sel.slice(); };
   app.mode = function () { return S.mode; };

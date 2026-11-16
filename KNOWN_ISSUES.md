@@ -18,6 +18,14 @@ Do tego czasu skrypty `build_game.bat` i `run_game.bat` **nie istnieją**, bo ni
 ### 2. Brak paczki Windows
 Zależy od punktu 1.
 
+## Wymagania grafiki 3D
+- Wersja przeglądarkowa renderuje świat przez **WebGL 1**. Przeglądarka bez WebGL nie uruchomi bitwy: po kliknięciu „Rozpocznij bitwę” pojawi się komunikat w menu.
+- Modele 3D są złożone z prymitywów (prostopadłościanów, walców, stożków, elipsoid) i są rysowane proceduralnie. Nie ma plików modeli ani tekstur. To celowe: nie ma zewnętrznych zasobów i ryzyka licencyjnego, ale modele są proste.
+- Cienie nie są rysowane. Oświetlenie to jedno źródło światła kierunkowego.
+- Jednostki poruszają się w płaszczyźnie gry, a wysokość terenu jest tylko wizualna. Skały i woda mają wysokość, ale nie zmieniają zasad ruchu.
+- Mgła wojny działa z rozdzielczością jednego kafelka: granice odkrycia są ostre, bez miękkiego przejścia.
+- Testy E2E uruchamiają WebGL programowo (SwiftShader). Na prawdziwej karcie graficznej wydajność i wygląd mogą się różnić.
+
 ## Ograniczenia gry
 
 - **Kampania**: grywalna jest tylko misja 1 z 8 (patrz CAMPAIGN.md).

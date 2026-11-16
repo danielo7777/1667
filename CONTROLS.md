@@ -29,9 +29,16 @@ Prawy przycisk działa kontekstowo, w zależności od tego, co jest pod kursorem
 | `0`–`9` | Przywołuje zapisaną grupę |
 | `Ctrl` + `0`–`9` | Zapisuje zaznaczenie jako grupę |
 | `Spacja` | Ustawia kamerę na pierwszej zaznaczonej jednostce |
-| Strzałki | Przesuwają kamerę |
+| Strzałki | Przesuwają kamerę po terenie |
+| `Q` / `E` | Obracają kamerę w lewo / w prawo (co 15°) |
 
-Kamera przesuwa się też, gdy kursor jest przy krawędzi widoku. Szybkość ustawiasz w Opcjach (wolne, normalne, szybkie).
+Kamera przesuwa się też, gdy kursor jest przy krawędzi widoku. Szybkość ustawiasz w Opcjach (wolne, normalne, szybkie). Przy przybliżeniu kamera porusza się proporcjonalnie wolniej w przeliczeniu na to, co widać na ekranie, więc ruch nie wydaje się szarpany.
+
+## Widok 3D
+- **Kółko myszy**: przybliża i oddala widok. Odległość kamery jest ograniczona do stałego zakresu.
+- **Klik**: wybiera obiekt, w który trafia promień od kursora w głąb sceny, czyli ten, który widać pod kursorem.
+- **Oznaczenia**: zielone obwódki pod jednostkami i zielone ramki wokół budynków oznaczają własne obiekty, czerwone wrogie. Paski zdrowia, postępu budowy i kolejki są rysowane na ekranie nad obiektami.
+- **Mgła wojny**: nieodkryte tereny są czarne, odkryte, ale poza zasięgiem wzroku, są przyciemnione. Jednostki poza zasięgiem nie są rysowane.
 
 ## Budowa
 1. Zaznacz co najmniej jednego pracownika.
