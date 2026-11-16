@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rzeczpospolita 1667: Ogień i Stal</title>
+<style>
+  :root { --wood:#4a3320; --wood2:#2a1d12; --gold:#d4a84a; --parch:#eadcb6; --crimson:#8e1b2b; --ink:#2b1d12; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #120d09; color: var(--parch); font-family: Georgia, "Times New Roman", serif; overflow: hidden; user-select: none; }
+  .hidden { display: none !important; }
+  #game { position: fixed; top: 0; left: 0; width: 100%; display: block; cursor: crosshair; background: #120d09; }
+
+  /* Ekrany menu */
+  .screen { position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center;
+    background: radial-gradient(ellipse at center, #3a2818 0%, #140e08 75%); }
+  .panel { width: min(900px, 94vw); max-height: 92vh; overflow: auto; padding: 28px 34px; background: linear-gradient(#f1e5c2, #d9c596);
+    color: var(--ink); border: 4px double #5a3d22; border-radius: 6px; box-shadow: 0 0 0 3px #1b1209, 0 14px 40px #000; }
+  .panel h1 { margin: 0; text-align: center; color: var(--crimson); font-size: 34px; letter-spacing: 2px; }
+  .panel .sub { text-align: center; color: #5a3d22; font-style: italic; margin: 4px 0 18px; }
+  .panel h2 { color: var(--crimson); border-bottom: 2px solid #8a6a3a; padding-bottom: 4px; }
+  .panel h3 { color: #5a3d22; margin: 16px 0 6px; }
+  .menu { display: flex; flex-direction: column; gap: 10px; align-items: center; margin-top: 10px; }
+  button { font: inherit; cursor: pointer; color: #f6ebcb; background: linear-gradient(#7a5530, #4a3320); border: 2px solid #c49a3c;
+    border-radius: 4px; padding: 8px 14px; box-shadow: inset 0 1px 0 #a57b48, 0 2px 0 #1b1209; }
+  button:hover { background: linear-gradient(#8f6638, #5a3d26); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  .menu button { min-width: 280px; font-size: 18px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
+  .card { text-align: left; color: var(--ink); background: #f7eed6; border: 2px solid #8a6a3a; display: flex; flex-direction: column; gap: 4px; }
+  .card.on, .chip.on { outline: 3px solid var(--crimson); background: #fff6dc; color: var(--ink); }
+  .card small, .chip small { display: block; font-size: 12px; color: #5a4a3a; }
+  .chip { color: var(--ink); background: #f7eed6; border: 2px solid #8a6a3a; text-align: left; max-width: 260px; }
+  .swatch { display: inline-block; width: 22px; height: 22px; border: 3px solid; border-radius: 3px; margin-right: 6px; vertical-align: middle; }
+  .mission { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 10px 0; border-bottom: 1px dashed #8a6a3a; }
+  .mission p { margin: 4px 0 0; font-size: 14px; }
+  .tag { font-size: 12px; color: #6b4a2a; font-style: italic; }
+  .intro { font-style: italic; }
+  .note { min-height: 20px; color: #6b4a2a; font-style: italic; text-align: center; }
+  .author p { line-height: 1.5; }
+  .win { color: #2e7d32; } .lose { color: #b71c1c; }
+  table { border-collapse: collapse; margin: 12px auto; min-width: 320px; }
+  td { padding: 4px 14px; border-bottom: 1px solid #b9a06a; }
+  td + td { text-align: right; font-weight: bold; }
+
+  /* HUD */
+  #hud { position: fixed; inset: 0; pointer-events: none; z-index: 5; }
+  #hud button, #hud #cmds, #hud #bottom, #hud #topbar button { pointer-events: auto; }
+  #topbar { position: absolute; top: 0; left: 0; right: 0; height: 36px; display: flex; align-items: center; gap: 22px; padding: 0 14px;
+    background: linear-gradient(rgba(30,20,12,.94), rgba(30,20,12,.8)); border-bottom: 2px solid #8a6a3a; font-size: 15px; pointer-events: auto; }
+  #topbar b { color: #ffe08a; margin-left: 4px; }
+  #topbar .gold b { color: #ffd54f; } #topbar .wood b { color: #c8e6a0; } #topbar .food b { color: #f4b28a; }
+  #topbar .mini { margin-left: auto; padding: 3px 10px; font-size: 13px; }
+  #msgs { position: absolute; top: 46px; left: 12px; width: 420px; font-size: 14px; color: #fff3d0; text-shadow: 0 1px 2px #000; }
+  #msgs div { background: rgba(20,14,8,.7); padding: 3px 8px; margin-bottom: 3px; border-left: 3px solid #d4a84a; }
+  #objectives { position: absolute; top: 46px; right: 12px; width: 280px; background: rgba(241,229,194,.95); color: var(--ink);
+    border: 3px double #5a3d22; border-radius: 4px; padding: 8px 12px; font-size: 14px; }
+  #objectives:empty { display: none; }
+  #objectives h4 { margin: 0 0 4px; color: var(--crimson); }
+  #objectives ul { margin: 0; padding-left: 0; list-style: none; }
+  #objectives li.done { color: #2e7d32; text-decoration: line-through; }
+  #bottom { position: absolute; left: 0; right: 0; bottom: 0; height: 168px; display: flex; gap: 12px; padding: 10px;
+    background: linear-gradient(#4a3320, #241a10); border-top: 4px solid #c49a3c; box-shadow: 0 -6px 16px #000; pointer-events: auto; }
+  #minimap { border: 3px solid #1b1209; background: #000; width: 200px; height: 140px; cursor: pointer; flex: 0 0 auto; align-self: center; }
+  #info { flex: 1 1 260px; min-width: 200px; background: rgba(20,14,8,.45); border: 1px solid #8a6a3a; padding: 8px 10px; font-size: 14px; overflow: auto; }
+  #info h4 { margin: 0 0 4px; color: #ffe08a; }
+  #info p { margin: 0; line-height: 1.4; }
+  #info .hint { color: #cdbb94; font-style: italic; }
+  #cmds { flex: 0 0 440px; overflow: auto; font-size: 13px; }
+  #cmds h5 { margin: 0 0 3px; color: #ffe08a; font-size: 12px; text-transform: uppercase; letter-spacing: 1px; }
+  #cmds .grp { margin-bottom: 6px; }
+  #cmds .btns { display: flex; flex-wrap: wrap; gap: 5px; }
+  #cmds .btns button { padding: 4px 8px; font-size: 13px; }
+  #cmds ol { margin: 0 0 4px 18px; padding: 0; }
+  #cmds .modebar { background: #6b1f2b; color: #fff; padding: 4px 8px; margin-bottom: 6px; border-radius: 3px; }
+  #cmds .hint { color: #cdbb94; font-style: italic; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="hud" class="hidden">
+  <div id="topbar">
+    <span class="gold">Złoto <b id="r-gold">0</b></span>
+    <span class="wood">Drewno <b id="r-wood">0</b></span>
+    <span class="food">Żywność <b id="r-food">0</b></span>
+    <span>Ludność <b id="r-sup">0/0</b></span>
+    <span>Czas <b id="clock">00:00</b></span>
+    <button class="mini" data-act="to-menu">Menu główne</button>
+  </div>
+  <div id="msgs"></div>
+  <div id="objectives"></div>
+  <div id="bottom">
+    <canvas id="minimap" width="200" height="140"></canvas>
+    <div id="info"></div>
+    <div id="cmds"></div>
+  </div>
+</div>
+
+<div id="screen-menu" class="screen hidden">
+  <div class="panel">
+    <h1>RZECZPOSPOLITA 1667</h1>
+    <div class="sub">Ogień i stal</div>
+    <div class="menu">
+      <button data-act="go" data-arg="campaign">Nowa kampania</button>
+      <button data-act="go" data-arg="setup">Potyczka</button>
+      <button data-act="go" data-arg="options">Opcje</button>
+      <button data-act="go" data-arg="authors">Autorzy</button>
+      <button data-act="exit">Wyjście</button>
+    </div>
+    <p id="menu-note" class="note"></p>
+  </div>
+</div>
+
+<div id="screen-setup" class="screen hidden">
+  <div class="panel">
+    <h2>Potyczka</h2>
+    <div id="setup-body"></div>
+    <div class="menu" style="flex-direction:row;justify-content:space-between;margin-top:18px">
+      <button data-act="go" data-arg="menu">Wstecz</button>
+      <button data-act="start-skirmish">Rozpocznij bitwę</button>
+    </div>
+  </div>
+</div>
+
+<div id="screen-campaign" class="screen hidden">
+  <div class="panel">
+    <h2>Nowa kampania: POPIÓŁ I KORONA</h2>
+    <div id="camp-list"></div>
+    <p class="note">Oznaczenia: „fikcja” to wydarzenia wymyślone na potrzeby gry, „tło historyczne” i „alternatywna historia” to wyraźnie opisane odstępstwa od faktów.</p>
+    <div class="menu"><button data-act="go" data-arg="menu">Wstecz</button></div>
+  </div>
+</div>
+
+<div id="screen-options" class="screen hidden">
+  <div class="panel">
+    <h2>Opcje</h2>
+    <h3>Ekran</h3>
+    <div class="row"><button data-act="fullscreen">Przełącz pełny ekran</button></div>
+    <h3>Przewijanie kamery (strzałki i krawędź ekranu)</h3>
+    <div class="row">
+      <button data-act="scroll" data-arg="320">Wolne</button>
+      <button data-act="scroll" data-arg="520">Normalne</button>
+      <button data-act="scroll" data-arg="820">Szybkie</button>
+    </div>
+    <p class="note">Muzyka i efekty dźwiękowe nie są jeszcze zaimplementowane (zobacz KNOWN_ISSUES.md).</p>
+    <div class="menu"><button data-act="go" data-arg="menu">Wstecz</button></div>
+  </div>
+</div>
+
+<div id="screen-authors" class="screen hidden">
+  <div class="panel author">
+    <h2>Autorzy</h2>
+    <p><b>Projekt i kod:</b> zespół projektu, wygenerowany z pomocą AI (Claude).</p>
+    <p><b>Inspiracja mechaniczna:</b> klasyczne strategie czasu rzeczywistego lat 90. Gra nie zawiera żadnych zasobów z Warcraft II ani innych chronionych gier.</p>
+    <p><b>Świat:</b> fikcyjna Rzeczpospolita z 1667 roku. Historyczne tło jest opisane w CAMPAIGN.md, a wydarzenia fikcyjne są wyraźnie oznaczone.</p>
+    <p><b>Licencje:</b> zobacz LICENSES.md.</p>
+    <div class="menu"><button data-act="go" data-arg="menu">Wstecz</button></div>
+  </div>
+</div>
+
+<div id="screen-over" class="screen hidden">
+  <div class="panel" style="text-align:center">
+    <h1 id="over-title">KONIEC</h1>
+    <p id="over-text"></p>
+    <div id="over-stats"></div>
+    <div class="menu">
+      <button data-act="again">Zagraj ponownie</button>
+      <button data-act="to-menu">Menu główne</button>
+    </div>
+  </div>
+</div>
+
+<!--SCRIPTS-->
+</body>
+</html>
