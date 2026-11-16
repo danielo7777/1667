@@ -2,7 +2,7 @@
 (function (R) {
   'use strict';
 
-  var T = R.TILE;
+
   var app = R.App = {};
   var BOTTOM = 168;                        // wysokość panelu dolnego w pikselach (zgodna z #bottom w index.html)
   var canvas, miniCanvas, renderer, minimap, G = null, cfg = null, overShown = false;
@@ -36,13 +36,17 @@
     S.sel = add ? S.sel.concat(ids.filter(function (id) { return S.sel.indexOf(id) < 0; })) : ids;
   }
 
+  // Prostokąt zaznaczania liczony na ekranie: w rzucie izometrycznym prostokąt ekranu
+  // to romb w świecie, więc porównujemy pozycje obiektów z prostokątem na ekranie.
   function boxSelect(x0, y0, x1, y1, add) {
-    var a = world(Math.min(x0, x1), Math.min(y0, y1)), b = world(Math.max(x0, x1), Math.max(y0, y1));
+    var l = Math.min(x0, x1), r = Math.max(x0, x1), t = Math.min(y0, y1), b = Math.max(y0, y1);
     var units = [], blds = [];
     G.ents.forEach(function (e) {
       if (e.dead || e.owner !== G.me || !G.visible(e)) return;
-      if (e.kind === 'unit' && e.x >= a.x && e.x <= b.x && e.y >= a.y && e.y <= b.y) units.push(e);
-      if (e.kind === 'bld' && e.x >= a.x && e.x <= b.x && e.y >= a.y && e.y <= b.y) blds.push(e);
+      if (e.kind !== 'unit' && e.kind !== 'bld') return;
+      var p = renderer.screenOf(e.x, e.y, 0.5);
+      if (!p || p.x < l || p.x > r || p.y < t || p.y > b) return;
+      if (e.kind === 'unit') units.push(e); else blds.push(e);
     });
     if (units.length) selectUnits(units, add);
     else if (blds.length) selectUnits([blds[0]], add);
@@ -165,10 +169,10 @@
     overShown = false;
     renderer = R.createRenderer(canvas, G);
     if (!renderer) {
-      // Bez WebGL nie ma czym rysować świata; zostajemy w menu z komunikatem.
+      // Bez kontekstu Canvas 2D nie ma czym rysować świata; zostajemy w menu z komunikatem.
       G = null;
       var note = document.getElementById('menu-note');
-      if (note) note.textContent = 'Ta przeglądarka nie obsługuje WebGL. Zobacz KNOWN_ISSUES.md.';
+      if (note) note.textContent = 'Ta przeglądarka nie obsługuje Canvas 2D. Zobacz KNOWN_ISSUES.md.';
       R.UI.showScreen('menu');
       return;
     }
@@ -204,8 +208,8 @@
     if (renderer) renderer.resize(canvas.width, canvas.height);
   }
 
-  // Przewijanie w płaszczyźnie terenu: strzałki i krawędź ekranu. Prędkość w kafelkach/s
-  // rośnie razem z odległością kamery, więc przybliżenie nie spowalnia ruchu.
+  // Przewijanie obrazu: strzałki i krawędź ekranu. Prędkość w pikselach ekranu na sekundę
+  // (S.scroll), więc przybliżenie nie zmienia tempa ruchu na ekranie.
   function scrollCam(dt) {
     var dx = 0, dy = 0, sp = S.scroll * dt;
     if (S.keys.ArrowLeft) dx -= sp;
@@ -217,10 +221,8 @@
       if (S.mx < edge) dx -= sp; else if (S.mx > canvas.width - edge) dx += sp;
       if (S.my < edge) dy -= sp; else if (S.my > canvas.height - edge) dy += sp;
     }
-    if (dx || dy) {
-      var k = renderer.zoomScale() / T;
-      renderer.pan(dx * k, -dy * k);
-    }
+    // Strzałka w lewo przesuwa kamerę w lewo, czyli obraz w prawo: stąd znak minus.
+    if (dx || dy) renderer.panPx(-dx, -dy);
   }
 
   function view() {
@@ -287,8 +289,6 @@
       else if (lk === 'a') { if (selOwn('unit').some(function (u) { return u.def.role !== 'worker'; })) S.mode = 'attack'; }
       else if (lk === 's') app.act('stop');
       else if (lk === 'h') app.act('hold');
-      else if (lk === 'q') renderer.rotate(-1);
-      else if (lk === 'e') renderer.rotate(1);
       else if (k === ' ') {
         var es = selEnts();
         if (es.length) renderer.center(es[0].x, es[0].y);

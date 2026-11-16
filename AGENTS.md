@@ -1,7 +1,7 @@
 # Zasady pracy nad projektem (dla agentów i programistów)
 
 ## Architektura
-- Silnik i UI to czysty JavaScript bez zależności. Moduły działają w jednej przestrzeni nazw `RZ` i są składane w kolejności z `tools/build_web.py`: `data.js`, `map.js`, `game.js`, `ai.js`, `render.js`, `ui.js`, `app.js`.
+- Silnik i UI to czysty JavaScript bez zależności. Moduły działają w jednej przestrzeni nazw `RZ` i są składane w kolejności z `tools/build_web.py`: `data.js`, `map.js`, `game.js`, `ai.js`, `art.js`, `render.js`, `ui.js`, `app.js`.
 - Każdy moduł owija się w `(function (R) { ... })(RZ);`. Nie wprowadzaj globalnych zmiennych poza `RZ`.
 - Liczby balansu żyją tylko w `data.js`. Nie wpisuj kosztów ani obrażeń w logikę.
 - Symulacja jest deterministyczna: losowość tylko przez `R.rng`, stały krok `R.STEP` (0,05 s). Zmiana kolejności losowań zmienia wynik testów AI, więc traktuj to jako zmianę zachowania.

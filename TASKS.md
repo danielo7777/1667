@@ -14,6 +14,8 @@ Kolejność według wartości dla gracza. Zaznaczone ukończone zadania są w PR
 - [ ] Pełna rozpiska jednostek i technologii z projektu (obecnie uproszczona, patrz FACTIONS.md).
 - [ ] Zapis i wczytanie gry.
 - [ ] Mgła wojny dla AI (obecnie AI widzi całą mapę).
+- [ ] Kościoły i zamki z XVII wieku: w grze nie ma takich budynków. Wymaga decyzji, czy dodać je jako budynki (z kosztem, rolą i wpływem na AI), czy tylko jako nieblokujące elementy krajobrazu.
+- [ ] Ręcznie malowana grafika zamiast proceduralnej (`web/js/art.js`), jeśli grafik ma ją wykonać.
 - [ ] Rozsuwanie jednostek, żeby się nie nakładały.
 
 ## Niski priorytet

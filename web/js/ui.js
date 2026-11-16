@@ -135,6 +135,8 @@
       $('r-wood').textContent = Math.floor(me.res.wood);
       $('r-food').textContent = Math.floor(me.res.food);
       $('r-sup').textContent = G.supplyUsed(G.me) + '/' + G.supplyCap(G.me);
+      $('r-fname').textContent = R.FACTIONS[me.faction] ? R.FACTIONS[me.faction].name : me.faction;
+      $('r-fcolor').style.background = me.color;
     }
     $('clock').textContent = mmss(G.t);
     var msgs = G.log.filter(function (m) { return (m.owner === G.me || m.owner === -1) && G.t - m.t < 12; }).slice(-4);

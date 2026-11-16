@@ -5,7 +5,7 @@ Wersja przeglądarkowa. Działa mysz i klawiatura. Dotyk nie jest obsługiwany.
 ## Zaznaczanie
 - **Lewy przycisk** na jednostce lub budynku: zaznacza go.
 - **Lewy przycisk na pustym terenie**: czyści zaznaczenie.
-- **Przeciągnięcie lewym przyciskiem** (prostokąt): zaznacza jednostki w prostokącie. Jeśli w prostokącie nie ma jednostek, zaznacza pierwszy budynek.
+- **Przeciągnięcie lewym przyciskiem** (prostokąt na ekranie): zaznacza jednostki, których pozycja mieści się w prostokącie. Jeśli w prostokącie nie ma jednostek, zaznacza pierwszy budynek.
 - **Shift + klik lub Shift + prostokąt**: dodaje do zaznaczenia (klik na już zaznaczonej jednostce ją usuwa z zaznaczenia).
 - Można kliknąć także wrogą jednostkę lub budynek widoczny w mgle, żeby zobaczyć jego dane. Rozkazy działają wyłącznie na własne jednostki i budynki. Nieodkryte obiekty nie są klikalne.
 
@@ -29,15 +29,17 @@ Prawy przycisk działa kontekstowo, w zależności od tego, co jest pod kursorem
 | `0`–`9` | Przywołuje zapisaną grupę |
 | `Ctrl` + `0`–`9` | Zapisuje zaznaczenie jako grupę |
 | `Spacja` | Ustawia kamerę na pierwszej zaznaczonej jednostce |
-| Strzałki | Przesuwają kamerę po terenie |
-| `Q` / `E` | Obracają kamerę w lewo / w prawo (co 15°) |
+| Strzałki | Przesuwają widok po mapie |
 
-Kamera przesuwa się też, gdy kursor jest przy krawędzi widoku. Szybkość ustawiasz w Opcjach (wolne, normalne, szybkie). Przy przybliżeniu kamera porusza się proporcjonalnie wolniej w przeliczeniu na to, co widać na ekranie, więc ruch nie wydaje się szarpany.
+Widok przesuwa się też, gdy kursor jest przy krawędzi ekranu. Szybkość ustawiasz w Opcjach (wolne, normalne, szybkie). Jest liczona w pikselach ekranu na sekundę, więc przybliżenie nie zmienia tempa ruchu na ekranie.
 
-## Widok 3D
-- **Kółko myszy**: przybliża i oddala widok. Odległość kamery jest ograniczona do stałego zakresu.
-- **Klik**: wybiera obiekt, w który trafia promień od kursora w głąb sceny, czyli ten, który widać pod kursorem.
-- **Oznaczenia**: zielone obwódki pod jednostkami i zielone ramki wokół budynków oznaczają własne obiekty, czerwone wrogie. Paski zdrowia, postępu budowy i kolejki są rysowane na ekranie nad obiektami.
+## Widok izometryczny
+- **Kółko myszy**: przybliża i oddala widok, w zakresie od 0,55× do 1,7×. Widok nie obraca się: kamera patrzy zawsze pod tym samym kątem izometrycznym.
+- **Klik**: wybiera jednostkę lub budynek, którego rysunek jest pod kursorem. Dla jednostek liczy się sylwetka, dla budynków kształt bryły albo jego obrys na ziemi.
+- **Kolory frakcji**: pod każdą jednostką i pod każdym budynkiem rysowany jest pierścień lub obrys w kolorze właściciela. W górnym pasku widać nazwę i kolor twojej frakcji.
+- **Zaznaczenie**: zielony pierścień lub obrys oznacza twoje obiekty, czerwony wrogie.
+- **Paski**: zdrowie nad obiektami, postęp budowy i kolejka produkcji (niebieski pasek) rysowane są na ekranie nad budynkami.
+- **Jednostki za budynkiem**: gdy budynek lub drzewo zasłania jednostkę, jednostka jest dorysowana na wierzchu, półprzezroczyście, żeby nie zniknęła z widoku.
 - **Mgła wojny**: nieodkryte tereny są czarne, odkryte, ale poza zasięgiem wzroku, są przyciemnione. Jednostki poza zasięgiem nie są rysowane.
 
 ## Budowa

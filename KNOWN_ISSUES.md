@@ -18,13 +18,18 @@ Do tego czasu skrypty `build_game.bat` i `run_game.bat` **nie istnieją**, bo ni
 ### 2. Brak paczki Windows
 Zależy od punktu 1.
 
-## Wymagania grafiki 3D
-- Wersja przeglądarkowa renderuje świat przez **WebGL 1**. Przeglądarka bez WebGL nie uruchomi bitwy: po kliknięciu „Rozpocznij bitwę” pojawi się komunikat w menu.
-- Modele 3D są złożone z prymitywów (prostopadłościanów, walców, stożków, elipsoid) i są rysowane proceduralnie. Nie ma plików modeli ani tekstur. To celowe: nie ma zewnętrznych zasobów i ryzyka licencyjnego, ale modele są proste.
-- Cienie nie są rysowane. Oświetlenie to jedno źródło światła kierunkowego.
-- Jednostki poruszają się w płaszczyźnie gry, a wysokość terenu jest tylko wizualna. Skały i woda mają wysokość, ale nie zmieniają zasad ruchu.
-- Mgła wojny działa z rozdzielczością jednego kafelka: granice odkrycia są ostre, bez miękkiego przejścia.
-- Testy E2E uruchamiają WebGL programowo (SwiftShader). Na prawdziwej karcie graficznej wydajność i wygląd mogą się różnić.
+## Grafika (widok izometryczny 2.5D, Canvas 2D)
+- Świat rysuje się na **Canvas 2D**, bez WebGL. Przeglądarka bez kontekstu 2D nie uruchomi bitwy: po kliknięciu „Rozpocznij bitwę” pojawi się komunikat w menu. Tej ścieżki nie sprawdzono.
+- **Grafika jest proceduralna.** Teren, budynki, rusztowania, jednostki, drzewa i złoża rysuje kod w `web/js/art.js` (linie, elipsy, gradienty). Nie ma plików graficznych ani grafika, który by je malował ręcznie. Styl jest spójny i czytelny, ale detale są prostsze niż w dopracowanych grach tego typu.
+- **Brak kościołów i zamków.** Gra nie ma takich budynków (lista w BUILDINGS.md). Dodanie ich do listy zmieniłoby budynki, ekonomię i AI, a to było poza zakresem tej zmiany. Patrz TASKS.md.
+- **Animacje są proste.** Pieszy ma dwie klatki kroku, konie dwie, bez animacji ataku i śmierci.
+- **Brak cieni rzucanych.** Pod obiektami są plamy cienia. Teren jest płaski: wysokość nie wpływa na rzut ani na ruch. Głazy na skałach są rysunkiem, nie przeszkodą wysokości.
+- **Jednostki za budynkiem są półprzezroczyste** na wierzchu, żeby ich nie stracić z oczu. To rozwiązanie uproszczone, a nie prawdziwe prześwitywanie dachu.
+- **Mgła wojny działa z rozdzielczością jednego kafelka**: granice odkrycia są ostre, bez miękkiego przejścia.
+- **Wybór obiektu** sprawdza kształt sprite'a (maska alfa) dla budynków i drzew, a dla jednostek prostokąt wokół sylwetki. Na krawędziach może trafić obok rysunku.
+- **Zoom działa wokół środka ekranu**, nie wokół kursora.
+- **Brak skalowania do gęstości pikseli.** Na ekranach HiDPI (Retina) obraz może być mniej ostry, bo płótno ma rozmiar w pikselach CSS.
+- **Czas na prawdziwym sprzęcie nie jest zmierzony.** Pomiary z headless Chrome są w TEST_REPORT.md.
 
 ## Ograniczenia gry
 

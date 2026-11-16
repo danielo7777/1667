@@ -33,10 +33,8 @@ function check(name, ok, detail = '') {
 // ---------- Chrome i CDP ----------
 async function launchChrome() {
   const profile = mkdtempSync(path.join(tmpdir(), 'rz_prof_'));
-  // WebGL bez karty graficznej: SwiftShader (programowy OpenGL ES) jest włączany flagami poniżej.
   const proc = spawn(CHROME, [
-    '--headless=new', '--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
-    '--ignore-gpu-blocklist', '--disable-dev-shm-usage', '--no-first-run',
+    '--headless=new', '--no-sandbox', '--disable-dev-shm-usage', '--no-first-run',
     `--remote-debugging-port=${PORT}`, `--user-data-dir=${profile}`, '--window-size=1280,800', 'about:blank',
   ], { stdio: 'ignore' });
   for (let i = 0; i < 100; i++) {
@@ -165,14 +163,14 @@ async function run(c) {
   await clickSel(c, '[data-act="start-skirmish"]');
   check('skirmish starts (screen=game)', await waitFor(c, `RZ.App.state().screen === 'game' && !!RZ.App.state().G`));
   check('HUD visible in game', await visible(c, 'hud'));
+  check('HUD shows own faction name and colour', await c.eval(`document.getElementById('r-fname').textContent.includes('Rzeczpospolita') && document.getElementById('r-fcolor').style.background !== ''`));
 
   // Pętla klatek na prawdziwym rAF
   const fa = await c.eval('RZ.App.frames()');
   await sleep(700);
   const fb = await c.eval('RZ.App.frames()');
-  // Próg 8 klatek w 0,7 s: headless Chrome renderuje WebGL programowo (SwiftShader), więc ~15–25 fps
-  // to norma w tym środowisku. Sprawdzamy, że pętla rAF działa, a nie wydajność na prawdziwej karcie.
-  check('real requestAnimationFrame loop runs', fb - fa >= 8, fa + ' -> ' + fb + ' in 0.7 s');
+  // Próg 20 klatek w 0,7 s (≈28 fps) — renderer 2D na Canvas nie wymaga programowego GPU.
+  check('real requestAnimationFrame loop runs', fb - fa >= 20, fa + ' -> ' + fb + ' in 0.7 s');
 
   const s0 = await c.eval(`(() => {
     const G = RZ.App.state().G;
@@ -191,29 +189,21 @@ async function run(c) {
   await sleep(350);
   check('left click selects hall', (await selIds(c)).includes(s0.hall));
   check('command panel offers train for hall', await c.eval(`!!document.querySelector('#cmds [data-arg="train"][data-x="worker"]')`));
-  // Trójwymiarowa scena: WebGL działa, teren i obiekty są narysowane.
-  check('WebGL renderer is active', await c.eval('!!RZ.App.state().renderer && RZ.App.renderStats() !== null'));
+  // Widok izometryczny 2.5D: Canvas 2D rysuje teren, sprite'y i nakładki.
+  check('Canvas 2D renderer is active', await c.eval('!!RZ.App.state().renderer && RZ.App.renderStats() !== null'));
   const st = await c.eval('RZ.App.renderStats()');
-  check('3D scene has terrain and entity triangles', st.terrainTris > 1000 && st.dynamicTris > 0, JSON.stringify(st));
+  check('scene has terrain canvas and drawn sprites', st.terrainPx > 100000 && st.sprites > 0, JSON.stringify(st));
   const hp3 = await scr(c, s0.hx, s0.hy, 0.9);
   const px = await c.eval(`RZ.App.pixelAt(${hp3.x}, ${hp3.y})`);
-  check('WebGL paints the hall (not the clear colour)', px[3] === 255 && !(px[0] === 18 && px[1] === 13 && px[2] === 9), JSON.stringify(px));
+  check('canvas paints the hall (not the clear colour)', px[3] === 255 && !(px[0] === 12 && px[1] === 9 && px[2] === 5), JSON.stringify(px));
   await snap(c, '01_game_start.png');
 
-  // Kółko myszy przybliża, Q/E obracają kamerę.
-  const dist0 = await c.eval('RZ.App.focus().dist');
+  // Kółko myszy przybliża kamerę (w górę = bliżej).
+  const zoom0 = await c.eval('RZ.App.focus().zoom');
   await c.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 640, y: 300, deltaX: 0, deltaY: -300 });
   await sleep(150);
-  const dist1 = await c.eval('RZ.App.focus().dist');
-  check('mouse wheel zooms the camera', dist1 < dist0, dist0.toFixed(2) + ' -> ' + dist1.toFixed(2));
-  const yaw0 = await c.eval('RZ.App.focus().yaw');
-  await tapKey(c, 'e', 'KeyE', 69);
-  await sleep(120);
-  const yaw1 = await c.eval('RZ.App.focus().yaw');
-  check('E key rotates the camera', Math.abs(yaw1 - yaw0) > 0.1, yaw0.toFixed(3) + ' -> ' + yaw1.toFixed(3));
-  await tapKey(c, 'q', 'KeyQ', 81);
-  await sleep(120);
-  check('Q key rotates the camera back', Math.abs((await c.eval('RZ.App.focus().yaw')) - yaw0) < 1e-6);
+  const zoom1 = await c.eval('RZ.App.focus().zoom');
+  check('mouse wheel zooms the camera', zoom1 > zoom0, zoom0.toFixed(3) + ' -> ' + zoom1.toFixed(3));
   await center(c, s0.hx, s0.hy);
   await sleep(120);
 

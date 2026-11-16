@@ -1,3 +1,28 @@
+# Wydanie 0.3.0-web (widok izometryczny 2.5D)
+
+## Co się zmieniło
+- **Nowy kierunek graficzny.** Świat rysuje się w rzucie izometrycznym 2:1 na Canvas 2D. Teren ma trawę, pola uprawne, drogi z kolein, drzewa, skały, wodę z pianą na brzegu i rzekę. Wszystko powstaje kodem w `web/js/art.js`, bez plików graficznych.
+- **Budynki i jednostki.** Dwory, chaty, tartak, folwark, koszary, stajnie, warsztat, kuźnia, wieża i tabor są narysowane z bryłą i dachem w kolorze frakcji. Rusztowanie pojawia się podczas budowy. Jednostki mają sylwetki różne dla frakcji: husaria ze skrzydłami, Kozacy w czapach, szwedzka gwardia z piórem, moskiewscy strzelcy, artyleria z obsługą i chłopi z siekierą.
+- **Czytelność.** Pod każdą jednostką i budynkiem jest obrys w kolorze właściciela, zaznaczenie jest zielone (własne) lub czerwone (wrogie), paski zdrowia i postępu budowy są nad obiektami. Jednostka stojąca za budynkiem jest dorysowana na wierzchu, półprzezroczyście.
+- **Interfejs.** W górnym pasku widać nazwę i kolor twojej frakcji. Minimapa ma złotą ramkę. Przyciski w panelu poleceń są pogrubione, a teksty w pasku mają cień dla kontrastu.
+- **Kamera.** Kółko myszy przybliża i oddala (0,55×–1,7×). Q i E usunięte, bo widok izometryczny nie obraca się. Strzałki i krawędź ekranu przesuwają widok w pikselach na sekundę.
+- **Zaznaczanie prostokątem** liczy się na ekranie, a nie w świecie. W rzucie izometrycznym dawne liczenie w świecie nie łapało jednostek.
+- **Bez zmian w zasadach gry.** Symulacja, balans, AI, misje i dane jednostek i budynków nie zostały zmienione. Jedyna zmiana w `data.js` to numer wersji.
+
+## Wymagania
+- Przeglądarka z obsługą **Canvas 2D** (testowana w Chrome). Bez tego po kliknięciu „Rozpocznij bitwę” pojawia się komunikat w menu (zobacz KNOWN_ISSUES.md).
+
+## Jakość
+- 26 testów logiki w Node: zaliczone.
+- 46 sprawdzeń E2E w headless Chrome: zaliczone, bez błędów JS. Próg klatek przywrócono do 20 w 0,7 s.
+- Zrzuty oglądano ręcznie. Wygląd nie został sprawdzony na prawdziwym ekranie.
+
+## Czego w tym wydaniu nie ma
+- **Kościołów i zamków.** Gra nie ma takich budynków, a dodanie ich zmieniłoby ekonomię i AI, więc nie dodano ich w tej zmianie (patrz TASKS.md).
+- Wersji desktopowej na Stratagus ani paczki Windows (KNOWN_ISSUES.md, punkt 1 i 2).
+- Dźwięku, zapisu gry i misji 2–8.
+- Ręcznie malowanej grafiki: wszystko jest proceduralne.
+
 # Wydanie 0.2.0-web (renderowanie 3D)
 
 ## Co się zmieniło
