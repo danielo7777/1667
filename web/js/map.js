@@ -1,0 +1,265 @@
+/* RZ — mapa kafelkowa, generator proceduralny i wyszukiwanie ścieżek (A*). */
+(function (R) {
+  'use strict';
+
+  var BLOCKS = R.TERRAIN_BLOCKS;
+  var SQ2 = Math.SQRT2;
+  var DX = [1, -1, 0, 0, 1, 1, -1, -1];
+  var DY = [0, 0, 1, -1, 1, -1, 1, -1];
+
+  // Czy kafelek (i,j) jest przejezdny (bez uwzględniania jednostek).
+  R.passable = function (m, i, j) {
+    if (i < 0 || j < 0 || i >= m.w || j >= m.h) return false;
+    var k = j * m.w + i;
+    return !BLOCKS[m.terrain[k]] && m.occ[k] === 0;
+  };
+
+  // Generator mapy: rzeka z brodem, lasy (jako drzewa-encje), skały, złoto i dwie bazy startowe.
+  R.createMap = function (def) {
+    var rnd = R.rng(def.seed);
+    var w = def.w, h = def.h, n = w * h, T = R.TERRAIN;
+    var m = {
+      id: def.id, name: def.name, w: w, h: h,
+      terrain: new Uint8Array(n), occ: new Int32Array(n), fog: new Uint8Array(n),
+      starts: [], mines: [], trees: []
+    };
+    var reserved = new Uint8Array(n), treeMask = new Uint8Array(n), mineMask = new Uint8Array(n);
+
+    function inb(i, j) { return i >= 0 && j >= 0 && i < w && j < h; }
+    function K(i, j) { return j * w + i; }
+    function randInt(a, b) { return Math.floor(a + rnd() * (b - a + 1)); }
+    function reserve(cx, cy, r) {
+      for (var j = Math.floor(cy - r); j <= Math.ceil(cy + r); j++) {
+        for (var i = Math.floor(cx - r); i <= Math.ceil(cx + r); i++) {
+          var dx = i + 0.5 - cx, dy = j + 0.5 - cy;
+          if (inb(i, j) && dx * dx + dy * dy <= r * r) reserved[K(i, j)] = 1;
+        }
+      }
+    }
+    function placeTree(i, j) {
+      if (!inb(i, j)) return;
+      var k = K(i, j);
+      if (reserved[k] || mineMask[k] || m.terrain[k] !== T.GRASS) return;
+      treeMask[k] = 1;
+    }
+
+    // Bazy: lewy dolny róg (gracz) i prawy górny (przeciwnik). Pozycje to lewy górny róg Ratusza 4x4.
+    m.starts = [{ x: 5, y: h - 10 }, { x: w - 9, y: 5 }];
+    var hubs = m.starts.map(function (s) { return { x: s.x + 2, y: s.y + 2 }; });
+    hubs.forEach(function (c) { reserve(c.x, c.y, 5.5); });
+
+    // Rzeka pionowa z brodem na środku (mapy typu „Przeprawa przez Bug”).
+    if (def.river) {
+      var mid = Math.floor(h / 2), cols = [];
+      for (var j = 0; j < h; j++) {
+        var cx = Math.round(w / 2 + 2.5 * Math.sin(j * 0.33));
+        cols[j] = cx;
+        for (var i = cx - 1; i <= cx + 1; i++) if (inb(i, j)) m.terrain[K(i, j)] = T.WATER;
+      }
+      for (var jj = mid - 2; jj <= mid + 2; jj++) {
+        for (var ii = cols[jj] - 1; ii <= cols[jj] + 1; ii++) m.terrain[K(ii, jj)] = T.DIRT;
+      }
+    }
+
+    // Złoże w pobliżu każdej bazy, a potem neutralne złoża.
+    var mineSpots = [];
+    function setMine(x, y) {
+      mineSpots.push({ x: x, y: y, size: 2 });
+      for (var j = y; j < y + 2; j++) {
+        for (var i = x; i < x + 2; i++) {
+          m.terrain[K(i, j)] = T.GRASS;
+          mineMask[K(i, j)] = 1;
+        }
+      }
+      reserve(x + 1, y + 1, 2.6);
+    }
+    hubs.forEach(function (c, idx) {
+      setMine(idx === 0 ? Math.round(c.x + 7) : Math.round(c.x - 9), idx === 0 ? Math.round(c.y - 5) : Math.round(c.y + 5));
+    });
+    for (var t = 0, placed = 0; placed < def.mines && t < 3000; t++) {
+      var mx = randInt(4, w - 6), my = randInt(4, h - 6);
+      var k0 = K(mx, my);
+      if (reserved[k0] || m.terrain[k0] !== T.GRASS) continue;
+      var far = hubs.every(function (c) { return Math.hypot(c.x - mx, c.y - my) >= 14; });
+      if (!far) continue;
+      setMine(mx, my);
+      placed++;
+    }
+
+    // Lasy: skupiska drzew o losowym promieniu.
+    var blobs = Math.round(n * def.forest / 20);
+    for (var b = 0; b < blobs; b++) {
+      var bx = randInt(2, w - 3), by = randInt(2, h - 3), rad = 1.5 + rnd() * 2.5;
+      for (var bj = Math.floor(by - rad); bj <= Math.ceil(by + rad); bj++) {
+        for (var bi = Math.floor(bx - rad); bi <= Math.ceil(bx + rad); bi++) {
+          var ddx = bi + 0.5 - bx, ddy = bj + 0.5 - by;
+          if (ddx * ddx + ddy * ddy <= rad * rad && rnd() < 0.75) placeTree(bi, bj);
+        }
+      }
+    }
+    // Drzewa przy każdej bazie (drewno w zasięgu startu).
+    hubs.forEach(function (c) {
+      for (var a = 0; a < 26; a++) {
+        var ang = rnd() * Math.PI * 2, rr = 7 + rnd() * 3;
+        placeTree(Math.round(c.x + Math.cos(ang) * rr), Math.round(c.y + Math.sin(ang) * rr));
+      }
+    });
+
+    // Skały (pojedyncze i małe grupy).
+    var nRocks = Math.round(n * def.rocks);
+    for (var r = 0; r < nRocks; r++) {
+      var ri = randInt(1, w - 2), rj = randInt(1, h - 2), rk = K(ri, rj);
+      if (reserved[rk] || m.terrain[rk] !== T.GRASS || treeMask[rk] || mineMask[rk]) continue;
+      m.terrain[rk] = T.ROCK;
+      if (rnd() < 0.4) {
+        var nb = [[1, 0], [0, 1], [-1, 0], [0, -1]][randInt(0, 3)];
+        var nk = K(ri + nb[0], rj + nb[1]);
+        if (inb(ri + nb[0], rj + nb[1]) && !reserved[nk] && m.terrain[nk] === T.GRASS && !mineMask[nk]) m.terrain[nk] = T.ROCK;
+      }
+    }
+
+    // Połączenie baz: jeśli lasy zamknęły przejście, wycinamy korytarz wzdłuż linii między bazami.
+    function connected() {
+      var seen = new Uint8Array(n), q = [], s = hubs[0];
+      var si = Math.floor(s.x), sj = Math.floor(s.y), gi = Math.floor(hubs[1].x), gj = Math.floor(hubs[1].y);
+      q.push(K(si, sj)); seen[K(si, sj)] = 1;
+      for (var qh = 0; qh < q.length; qh++) {
+        var c = q[qh], ci = c % w, cj = (c - ci) / w;
+        if (ci === gi && cj === gj) return true;
+        for (var d = 0; d < 4; d++) {
+          var ni = ci + DX[d], nj = cj + DY[d];
+          if (!inb(ni, nj)) continue;
+          var nk2 = K(ni, nj);
+          if (seen[nk2] || BLOCKS[m.terrain[nk2]] || treeMask[nk2] || mineMask[nk2]) continue;
+          seen[nk2] = 1;
+          q.push(nk2);
+        }
+      }
+      return false;
+    }
+    if (!connected()) {
+      var a0 = hubs[0], a1 = hubs[1], vx = a1.x - a0.x, vy = a1.y - a0.y, len2 = vx * vx + vy * vy;
+      for (var cj2 = 0; cj2 < h; cj2++) {
+        for (var ci2 = 0; ci2 < w; ci2++) {
+          var px = ci2 + 0.5 - a0.x, py = cj2 + 0.5 - a0.y;
+          var tt = R.clamp((px * vx + py * vy) / len2, 0, 1);
+          var ex = px - tt * vx, ey = py - tt * vy;
+          if (ex * ex + ey * ey <= 2.5 * 2.5) {
+            var ck = K(ci2, cj2);
+            treeMask[ck] = 0;
+            if (m.terrain[ck] === T.ROCK) m.terrain[ck] = T.GRASS;
+          }
+        }
+      }
+    }
+
+    for (var tj = 0; tj < h; tj++) {
+      for (var ti = 0; ti < w; ti++) {
+        if (treeMask[K(ti, tj)]) m.trees.push({ x: ti, y: tj });
+      }
+    }
+    m.mines = mineSpots;
+    return m;
+  };
+
+  // Czy baza gracza 0 i baza gracza 1 są połączone lądem (do testów i kontroli generatora).
+  R.mapConnected = function (m, sx, sy, gx, gy) {
+    var seen = new Uint8Array(m.w * m.h), q = [sy * m.w + sx], qh = 0;
+    seen[q[0]] = 1;
+    while (qh < q.length) {
+      var c = q[qh++], ci = c % m.w, cj = (c - ci) / m.w;
+      if (ci === gx && cj === gy) return true;
+      for (var d = 0; d < 4; d++) {
+        var ni = ci + [1, -1, 0, 0][d], nj = cj + [0, 0, 1, -1][d];
+        if (!R.passable(m, ni, nj)) continue;
+        var nk = nj * m.w + ni;
+        if (!seen[nk]) { seen[nk] = 1; q.push(nk); }
+      }
+    }
+    return false;
+  };
+
+  // Binarny kopiec dla A* (pary: priorytet, indeks węzła).
+  function Heap() { this.f = []; this.v = []; }
+  Heap.prototype.push = function (f, v) {
+    var k = this.f.length;
+    this.f.push(f); this.v.push(v);
+    while (k > 0) {
+      var p = (k - 1) >> 1;
+      if (this.f[p] <= f) break;
+      this.f[k] = this.f[p]; this.v[k] = this.v[p];
+      k = p;
+    }
+    this.f[k] = f; this.v[k] = v;
+  };
+  Heap.prototype.pop = function () {
+    var top = this.v[0];
+    var lf = this.f.pop(), lv = this.v.pop(), L = this.f.length;
+    if (L > 0) {
+      var k = 0;
+      for (;;) {
+        var c = 2 * k + 1;
+        if (c >= L) break;
+        if (c + 1 < L && this.f[c + 1] < this.f[c]) c++;
+        if (this.f[c] >= lf) break;
+        this.f[k] = this.f[c]; this.v[k] = this.v[c];
+        k = c;
+      }
+      this.f[k] = lf; this.v[k] = lv;
+    }
+    return top;
+  };
+
+  // A* po siatce 8-kierunkowej. `goal(i,j)` decyduje o celu, (hx,hy) to punkt heurystyki.
+  // Zwraca tablicę punktów {x,y} (środki kafelków) bez punktu startowego, [] gdy start jest celem, lub null.
+  R.findPath = function (m, sx, sy, goal, hx, hy, maxNodes) {
+    var w = m.w, h = m.h, N = w * h, occ = m.occ, ter = m.terrain;
+    if (goal(sx, sy)) return [];
+    var g = new Float32Array(N).fill(Infinity);
+    var came = new Int32Array(N).fill(-1);
+    var closed = new Uint8Array(N);
+    var heap = new Heap();
+    var s = sy * w + sx;
+    function pass(i, j) {
+      if (i < 0 || j < 0 || i >= w || j >= h) return false;
+      var k = j * w + i;
+      return !BLOCKS[ter[k]] && occ[k] === 0;
+    }
+    function hh(i, j) {
+      var dx = Math.abs(i + 0.5 - hx), dy = Math.abs(j + 0.5 - hy);
+      return Math.max(dx, dy) + (SQ2 - 1) * Math.min(dx, dy);
+    }
+    g[s] = 0;
+    heap.push(hh(sx, sy), s);
+    var expanded = 0;
+    while (heap.f.length) {
+      var cur = heap.pop();
+      if (closed[cur]) continue;
+      closed[cur] = 1;
+      var ci = cur % w, cj = (cur - ci) / w;
+      if (cur !== s && goal(ci, cj)) {
+        var out = [], c = cur;
+        while (c !== s) {
+          out.push({ x: (c % w) + 0.5, y: Math.floor(c / w) + 0.5 });
+          c = came[c];
+        }
+        return out.reverse();
+      }
+      if (++expanded > maxNodes) return null;
+      for (var d = 0; d < 8; d++) {
+        var ni = ci + DX[d], nj = cj + DY[d];
+        if (ni < 0 || nj < 0 || ni >= w || nj >= h) continue;
+        var nk = nj * w + ni;
+        if (closed[nk] || !pass(ni, nj)) continue;
+        if (d >= 4 && (!pass(ci + DX[d], cj) || !pass(ci, cj + DY[d]))) continue;
+        var ng = g[cur] + (d < 4 ? 1 : SQ2);
+        if (ng < g[nk]) {
+          g[nk] = ng;
+          came[nk] = cur;
+          heap.push(ng + hh(ni, nj), nk);
+        }
+      }
+    }
+    return null;
+  };
+})(RZ);
