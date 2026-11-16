@@ -643,15 +643,22 @@
     };
 
     // ---- budowa i produkcja (zwracają komunikat błędu albo null) ----
-    G.place = function (owner, type, tx, ty, workers, strict) {
+    // Sprawdza, czy budynek można zacząć (bez zmian w stanie). Zwraca komunikat błędu albo null.
+    G.checkBuild = function (owner, type, tx, ty, strict) {
       var P = G.players[owner], d = R.BUILDINGS[type];
-      if (d.only && d.only !== P.faction) return { err: 'Ten budynek jest dostępny tylko dla Kozaków.' };
+      if (d.only && d.only !== P.faction) return 'Ten budynek jest dostępny tylko dla Kozaków.';
       for (var r = 0; r < d.requires.length; r++) {
-        if (!hasDone(owner, d.requires[r])) return { err: 'Wymaga: ' + bname(owner, d.requires[r]) + '.' };
+        if (!hasDone(owner, d.requires[r])) return 'Wymaga: ' + bname(owner, d.requires[r]) + '.';
       }
-      if (!canPlace(type, tx, ty, !!strict)) return { err: 'Nie można tu postawić budynku.' };
-      if (!canAfford(P, d.cost)) return { err: 'Brak surowców.' };
-      moneyMove(P, d.cost, -1);
+      if (!canPlace(type, tx, ty, !!strict)) return 'Nie można tu postawić budynku.';
+      if (!canAfford(P, d.cost)) return 'Brak surowców.';
+      return null;
+    };
+    G.place = function (owner, type, tx, ty, workers, strict) {
+      var err = G.checkBuild(owner, type, tx, ty, strict);
+      if (err) return { err: err };
+      var d = R.BUILDINGS[type];
+      moneyMove(G.players[owner], d.cost, -1);
       var b = createBuilding(owner, type, tx, ty, false);
       G.cmd.build(workers || [], b);
       return { bld: b };
