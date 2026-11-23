@@ -365,6 +365,18 @@
     var m = new B.Mesh(), T = { c: B.hex(team.color), t: B.hex(team.trim) }, U = spec(d, T);
     if (opt && opt.tool) U.workTool = opt.tool;
     m.rotZ(angle).scale(SCALE);
+    if (d.role === 'wagon') {                                // wóz kupiecki: koń w zaprzęgu, woźnica, plandeka i towar
+      m = new B.Mesh(); m.rotZ(angle);
+      var fall = anim === 'die' ? ease(f) : 0;
+      if (fall) m.translate(0, 0, -0.05 * fall).rotX(0.35 * fall);
+      X.wagon(m, -0.18, 0, 0, 'canvas', T);
+      X.barrel(m, -0.48, 0.1, 0.26, 0.6); X.crate(m, -0.5, -0.08, 0.26, 0.12);
+      m.push().translate(0.62, 0, 0).scale(0.31); horse(m, { coat: '#7a5634', mane: '#2a1b10', saddle: false }, { ph: f, idle: anim !== 'walk', fall: fall }, T); m.pop();
+      m.push().translate(0.16, 0, 0.42).scale(0.3);
+      human(m, { coat: '#8a7a5a', sleeve: LINEN, pants: '#5a5248', boots: '#3a2c20', hat: 'straw', sash: T.c, mustache: '#4a3524' }, { sit: true, la: 0.9, le: 0.9, ra: 0.9, re: 0.9, noWeapon: true }, T);
+      m.pop();
+      return m;
+    }
     if (d.role === 'artillery') {
       var Pc = { ph: anim === 'walk' ? f : 0, idle: anim !== 'walk' };
       if (anim === 'attack') { Pc.recoil = seg(f, 0.3, 0.4) * (1 - ease(seg(f, 0.4, 1))); Pc.fire = f > 0.15 && f < 0.6; }

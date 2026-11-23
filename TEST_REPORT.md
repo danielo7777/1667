@@ -1,4 +1,4 @@
-# Raport testów: wersja 0.4.0-web (grafika wypalana z modeli 3D)
+# Raport testów: wersja 0.5.0-web (kampania 8 misji i poprawki błędów)
 
 Każdy wynik poniżej pochodzi z faktycznego uruchomienia w tym środowisku. Nic nie jest oznaczone jako sprawdzone, jeśli nie zostało uruchomione.
 
@@ -10,16 +10,18 @@ Każdy wynik poniżej pochodzi z faktycznego uruchomienia w tym środowisku. Nic
 `node --check` dla 11 modułów w `web/js/` (`data.js`, `map.js`, `game.js`, `ai.js`, `bake.js`, `models.js`, `units.js`, `art.js`, `render.js`, `ui.js`, `app.js`): **OK**.
 
 ## 2. Testy logiki silnika (Node)
-`node tests/run_tests.js`: **26 zaliczonych, 0 nieudanych**.
+`node tests/run_tests.js`: **38 zaliczonych, 0 nieudanych**.
 
 Testy ładują `data.js`, `map.js`, `game.js` i `ai.js`. Moduły grafiki nie są w nich ładowane; sprawdza je test E2E.
 
-Zmiana nie dotyka symulacji. `game.js`, `ai.js` i `map.js` nie zmieniły się wcale, a w `data.js` zmienił się tylko numer wersji.
+W wersji 0.5.0 zmieniła się symulacja: silnik scenariuszy, sojusze, rozsuwanie bezczynnych jednostek, a w AI powrót do porzuconych budów i podział pracowników. Dotychczasowe testy (potyczki, misja 1, AI kontra AI) przechodzą bez zmian, a dla istniejących map generator daje te same mapy.
+
+Nowe testy (12): każda misja startuje i ma drogę do baz wroga; sojusznicy się nie atakują; wozy kupieckie ignorują rozkazy i dojeżdżają; AI wraca do porzuconej budowy; bezczynne jednostki się rozsuwają; **misje 2–8 wygrywa bot** (AI na poziomie normalnym prowadzi ekonomię i obronę, a wojsko rusza do celu, gdy ma co najmniej 14 żołnierzy). Czasy zwycięstw są w CAMPAIGN.md.
 
 Obejmują: kompletność danych frakcji i budynków, mapy i A*, ekonomię i budowę, produkcję i walkę (w tym szarżę husarską), AI (budowa i wojsko, partie AI kontra AI do 25 min gry) oraz misję 1 (napad, zwycięstwo, wygrana gracza sterowanego skryptem).
 
 ## 3. Test E2E w prawdziwej przeglądarce
-`node tests/browser/e2e_cdp.mjs`: **50 sprawdzeń, 0 nieudanych, 0 błędów JS**.
+`node tests/browser/e2e_cdp.mjs`: **52 sprawdzenia, 0 nieudanych, 0 błędów JS**.
 
 Test steruje headless Chrome przez Chrome DevTools Protocol. Kliknięcia i klawisze idą jako zdarzenia wejścia, pętla klatek działa na prawdziwym `requestAnimationFrame`. Sprawdza:
 - menu i ekrany, start potyczki przez planszę ładowania, HUD, nazwę i barwę frakcji,
@@ -32,9 +34,18 @@ Test steruje headless Chrome przez Chrome DevTools Protocol. Kliknięcia i klawi
 - kampanię: start misji 1, cele, 300 s symulacji, ekran końca i „Zagraj ponownie”,
 - opcje, krótkie symulacje 90 s dla czterech kombinacji frakcji i map, trudne AI przez 400 s.
 
-Cztery sprawdzenia wyróżnione wyżej są nowe w tym wydaniu.
+W wersji 0.5.0 doszły 2 sprawdzenia: ekran odprawy i lista 8 grywalnych misji. Cztery sprawdzenia wyróżnione wyżej doszły w wersji 0.4.0.
 
-## 4. Błędy znalezione i naprawione w tej zmianie
+## 4. Błędy znalezione i naprawione w wersji 0.5.0
+Wyszukane automatycznie (partie AI kontra AI w przeglądarce, prześledzone minuta po minucie) i na zrzutach:
+- AI porzucało budowy (w każdej z 4 partii zostawały 3 nieukończone budynki, jeden zamrożony na 50%).
+- Komunikaty z poprzedniej gry zostawały na ekranie w następnej misji.
+- Wojsko startowe misji przekraczało limit ludności (np. 14/6).
+- AI obrońców i skrypt misji przeciągały wojsko z fal w dwie strony.
+- Wozy dostawały cel w narożniku kafelka, przez co nie znajdowały drogi, a ponawianie rozkazu w każdym kroku spowalniało symulację.
+- W danych trakt był zapisany bez zewnętrznej listy linii i nie powstawał.
+
+## 4a. Błędy znalezione i naprawione w wersji 0.4.0
 - **Płynność spadła do 25 klatek/s** po dodaniu wody, mgły i winiety (test klatek: 18 zamiast 20 w 0,7 s). Profil pokazał, że czas szedł w rasteryzację pełnoekranowych warstw. Naprawiono: woda rysuje się tylko, gdy jest w kadrze, mgła skaluje się zwykłą interpolacją, winieta jest gotowym obrazem. Po zmianie: 30–34 klatki w 0,7 s.
 - **Wypalanie klatek jednostek przycinało grę** (do 35 ms na klatkę przy wielu nowych jednostkach). Ograniczono je do jednego cięższego wypalenia na klatkę i uproszczono cieniowanie małych sprite'ów.
 - **Drzewa zasłaniały pole bitwy**: zmniejszono je o ok. jedną trzecią.
@@ -69,5 +80,5 @@ Nie mierzono na prawdziwej karcie graficznej, na słabym sprzęcie ani zużycia 
 - **Ścieżki bez Canvas 2D** (komunikat w menu).
 - **Przeglądarek innych niż Chrome 153** (Firefox, Safari, Edge).
 - **Ręcznej gry w misji 1 od początku do zwycięstwa.** Zwycięstwo sprawdzają testy logiki ze skryptem w roli gracza.
-- Misji 2–8 (nie są grywalne), dotyku, urządzeń mobilnych, gier dłuższych niż godzina, dźwięku (nie ma go).
+- Ręcznego przejścia misji 2–8 przez człowieka (wygrywa je bot), dotyku, urządzeń mobilnych, gier dłuższych niż godzina, dźwięku (nie ma go).
 - Wersji desktopowej (Stratagus): nie zbudowana, patrz KNOWN_ISSUES.md.

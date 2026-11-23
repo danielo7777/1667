@@ -32,7 +32,7 @@
     var map = R.createMap(mapDef);
     var G = {
       cfg: cfg, map: map, mapDef: mapDef, t: 0, nextId: 1, ents: new Map(),
-      players: [], me: -1, log: [], fx: [], over: null, fogT: 0,
+      players: [], me: -1, log: [], fx: [], over: null, fogT: 0, vanished: new Set(),
       scenario: cfg.mission ? { def: cfg.mission, raidSpawned: false, obj: [] } : null,
       rand: R.rng(cfg.seed || 1234), cmd: {}
     };
@@ -171,8 +171,8 @@
       if (pc.human && G.me < 0) G.me = i;
       return {
         idx: i, faction: pc.faction, name: pc.name || F.name, color: F.color, trim: F.trim,
-        human: !!pc.human, level: pc.level || 'normal', hadBase: pc.base !== false,
-        res: Object.assign({}, cfg.start || R.START_RES), upgrades: {},
+        human: !!pc.human, level: pc.level || 'normal', hadBase: pc.base !== false, team: pc.team === undefined ? i : pc.team,
+        res: Object.assign({}, pc.start || cfg.start || R.START_RES), upgrades: {},
         stats: { killed: 0, lost: 0, trained: 0, army: 0, built: 0, gathered: { gold: 0, wood: 0 } },
         defeated: false, lastAlert: -99, ai: null
       };
@@ -190,10 +190,10 @@
         createUnit(i, P.faction + '.worker', sp.x, sp.y);
       }
     });
-    G.players.forEach(function (P, i) {
-      var pc = cfg.players[i];
-      if (P.hadBase && !pc.human && pc.ai !== false) P.ai = R.createAI(G, i, P.level);
-    });
+    // Wrogość: różne drużyny (domyślnie każdy gracz jest osobną drużyną).
+    function hostile(a, b) { return a >= 0 && b >= 0 && a !== b && G.players[a] && G.players[b] && G.players[a].team !== G.players[b].team; }
+    G.hostile = hostile;
+
 
     // ---- ekonomia i produkcja ----
     function findDropsite(u) {
@@ -269,7 +269,7 @@
     function findTarget(src, range) {
       var s = rectOf(src), best = null, bestScore = Infinity;
       G.ents.forEach(function (e) {
-        if (e.dead || e.owner < 0 || e.owner === src.owner || (e.kind !== 'unit' && e.kind !== 'bld')) return;
+        if (e.dead || !hostile(e.owner, src.owner) || (e.kind !== 'unit' && e.kind !== 'bld')) return;
         var g = gap(s, rectOf(e));
         if (g > range) return;
         var score = g + (e.kind === 'bld' ? 50 : 0);
@@ -497,58 +497,286 @@
       var withBase = G.players.filter(function (P) { return P.hadBase; });
       var alive = withBase.filter(function (P) { return !P.defeated; });
       var humanLost = withBase.some(function (P) { return P.human && P.defeated; });
+      var teams = {};
+      alive.forEach(function (P) { teams[P.team] = 1; });
       if (humanLost) {
         G.over = { win: false, winner: alive.length ? alive[0].idx : -1, reason: 'Utracono wszystkie budynki.', t: G.t };
-      } else if (alive.length <= 1 && withBase.length >= 2) {
+      } else if (Object.keys(teams).length <= 1 && withBase.length >= 2) {
         var w = alive[0] || null;
         G.over = { win: !!(w && w.human), winner: w ? w.idx : -1, reason: w ? (w.human ? 'Wróg pokonany.' : 'Zwycięstwo przeciwnika.') : 'Remis.', t: G.t };
       }
     }
 
-    // Misja 1: scenariusz z napadem i listą celów.
-    function spawnRaid() {
-      var S = G.scenario, def = S.def;
-      S.raidSpawned = true;
-      var slots = ['infantry', 'ranged', 'cavalry'];
-      var raidP = G.players[1];
-      for (var k = 0; k < def.raidSize; k++) {
-        var sp = spawnPoint(pointAt(G.map.w - 5, 4));
-        createUnit(1, raidP.faction + '.' + slots[k % 3], sp.x, sp.y);
-      }
-      G.log.push({ t: G.t, owner: 0, text: 'Najemnicy zbliżają się do osady!' });
+    // ---- scenariusze misji ----
+    // Współrzędne w definicjach misji: [x, y] (ujemne liczone od prawej lub dolnej krawędzi)
+    // albo { base: i, dx, dy } — względem środka bazy startowej gracza i.
+    function W(v, size) { return v < 0 ? size + v : v; }
+    function spot(at) {
+      if (Array.isArray(at)) return { x: W(at[0], map.w), y: W(at[1], map.h) };
+      var s0 = map.starts[at.base] || map.starts[0];
+      return { x: s0.x + 2 + (at.dx || 0), y: s0.y + 2 + (at.dy || 0) };
     }
+    function unitId(owner, u) { return R.UNIT[u] ? u : G.players[owner].faction + '.' + u; }
+    // Plac pod budynek z misji: usuwa drzewa i złoża z obrysu, wodę i skały zamienia w trawę.
+    function clearArea(tx, ty, sz) {
+      G.ents.forEach(function (e) {
+        if (e.kind !== 'res' || e.dead) return;
+        if (e.tx < tx + sz && e.tx + e.size > tx && e.ty < ty + sz && e.ty + e.size > ty) { stamp(e, false); G.ents.delete(e.id); }
+      });
+      for (var j = ty; j < ty + sz; j++) for (var i = tx; i < tx + sz; i++) {
+        if (inb(i, j) && R.TERRAIN_BLOCKS[map.terrain[j * map.w + i]]) map.terrain[j * map.w + i] = R.TERRAIN.GRASS;
+      }
+    }
+    function setupScenario(def) {
+      var S = G.scenario;
+      S.waves = (def.waves || []).map(function () { return { spawned: false, at: -1 }; });
+      S.done = {}; S.hold = {}; S.raidSpawned = false; S.convoy = null; S.msgs = {};
+      (def.setup || []).forEach(function (st) {
+        var owner = st.owner, P = G.players[owner];
+        if (!P) return;
+        (st.blds || []).forEach(function (b) {
+          var p = spot(b.at), sz = R.BUILDINGS[b.type].size, tx = Math.round(p.x - sz / 2), ty = Math.round(p.y - sz / 2);
+          clearArea(tx, ty, sz);
+          var e = createBuilding(owner, b.type, tx, ty, b.done !== false);
+          if (b.hp) e.hp = Math.round(e.maxHp * b.hp);
+          if (b.type === 'hall') P.hadBase = P.hadBase || !!st.base;
+        });
+        (st.units || []).forEach(function (g) {
+          var p = spot(g.at);
+          for (var k = 0; k < (g.n || 1); k++) {
+            var sp = spawnPoint(pointAt(p.x, p.y)), e = createUnit(owner, unitId(owner, g.u), sp.x, sp.y);
+            if (g.tag) e.tag = g.tag;
+            if (g.hold) e.hold = true;
+          }
+        });
+      });
+      // Wojsko startowe ponad limit ludności: dostawiamy chaty przy siedzibie, żeby gracz mógł od razu szkolić.
+      [def.player === undefined ? 0 : def.player].forEach(function (owner) {
+        var hall = G.bldsOf(owner).find(function (b) { return b.type === 'hall'; });
+        for (var guard = 0; hall && guard < 6 && supplyUsed(owner) + 2 > supplyCap(owner); guard++) {
+          var sp2 = G.findSpot('house', hall.x, hall.y, 12);
+          if (!sp2) break;
+          createBuilding(owner, 'house', sp2.x, sp2.y, true);
+        }
+      });
+      if (def.convoy) {
+        var c = def.convoy, from = spot(c.from);
+        S.convoy = { arrived: 0, lost: 0, n: c.n, departed: false };
+        for (var k = 0; k < c.n; k++) {
+          var sp = spawnPoint(pointAt(from.x, from.y)), e = createUnit(c.owner || 0, 'wagon', sp.x, sp.y);
+          e.tag = 'convoy'; e.convoyIdx = k;
+        }
+      }
+    }
+    function say(text, key) {
+      if (key) { if (G.scenario.msgs[key]) return; G.scenario.msgs[key] = 1; }
+      G.log.push({ t: G.t, owner: -1, text: text });
+    }
+    function spawnWave(idx) {
+      var S = G.scenario, w = S.def.waves[idx], owner = w.owner === undefined ? 1 : w.owner;
+      S.waves[idx].spawned = true; S.waves[idx].at = G.t;
+      if (idx === 0) S.raidSpawned = true;
+      var from = spot(w.from), list = [];
+      (w.units || []).forEach(function (u) {
+        if (Array.isArray(u)) for (var k = 0; k < u[1]; k++) list.push(u[0]); else list.push(u);
+      });
+      var me = S.def.player === undefined ? 0 : S.def.player, mine = [];
+      list.forEach(function (u) {
+        var sp = spawnPoint(pointAt(from.x, from.y)), e = createUnit(owner, unitId(owner, u), sp.x, sp.y);
+        if (owner === me) { mine.push(e); P0stats(e); } else e.wave = idx;
+      });
+      // posiłki gracza dostają jeden rozkaz marszu i od tej pory słuchają tylko gracza
+      if (mine.length) { var t = waveTarget(w); if (t) G.cmd.move(mine, t.x, t.y, false); }
+      if (w.msg) say(w.msg);
+    }
+    function P0stats(e) { if (e.def.role !== 'worker') G.players[e.owner].stats.army++; }
     function countDone(owner, type) {
       var n = 0;
       G.ents.forEach(function (e) { if (e.kind === 'bld' && e.owner === owner && e.type === type && e.complete && !e.dead) n++; });
       return n;
     }
-    function checkMission() {
-      var S = G.scenario, def = S.def, P = G.players[0];
-      if (G.over) return;
-      if (!S.raidSpawned && G.t >= def.raidAt) spawnRaid();
-      var raiders = [], myBlds = [];
-      G.ents.forEach(function (e) {
-        if (e.dead) return;
-        if (e.kind === 'unit' && e.owner === 1) raiders.push(e);
-        if (e.kind === 'bld' && e.owner === 0) myBlds.push(e);
+    function convoyUnits() {
+      var out = [];
+      G.ents.forEach(function (e) { if (e.kind === 'unit' && !e.dead && e.tag === 'convoy') out.push(e); });
+      return out;
+    }
+    // Cel wroga dla fali: Ratusz gracza (albo jego pierwszy budynek), konwój albo punkt na mapie.
+    function waveTarget(w) {
+      if (w.target === 'convoy') {
+        var cv = convoyUnits();
+        if (cv.length) return { x: cv[0].x, y: cv[0].y };
+      } else if (w.target && w.target !== 'hall') return spot(w.target);
+      var mine = G.bldsOf(G.scenario.def.player === undefined ? 0 : G.scenario.def.player);
+      var t = mine.find(function (b) { return b.type === 'hall'; }) || mine[0];
+      return t ? { x: t.x, y: t.y } : null;
+    }
+    // Stan jednego celu: { done, text, at } (at — miejsce na mapie do znacznika, opcjonalnie).
+    function evalObjective(o, S, P, me) {
+      var r = { done: false, text: o.text, at: o.at ? spot(o.at) : null }, n, k;
+      switch (o.kind) {
+        case 'build':
+          n = o.n || 1; k = countDone(me, o.type); r.done = k >= n;
+          if (n > 1) r.text += ' (' + Math.min(k, n) + '/' + n + ')';
+          break;
+        case 'army':
+          r.done = P.stats.army >= o.n;
+          r.text += ' (' + Math.min(P.stats.army, o.n) + '/' + o.n + ')';
+          break;
+        case 'units':
+          k = G.unitsOf(me).filter(function (u) { return u.def.slot === o.slot || u.def.role === o.role; }).length;
+          r.done = k >= o.n; r.text += ' (' + Math.min(k, o.n) + '/' + o.n + ')';
+          break;
+        case 'gather':
+          k = P.stats.gathered[o.res] || 0; r.done = k >= o.n; r.text += ' (' + Math.min(k, o.n) + '/' + o.n + ')';
+          break;
+        case 'survive':
+          r.done = G.t >= o.t;
+          if (!r.done) r.text += ' (zostało ' + mmss(o.t - G.t) + ')';
+          break;
+        case 'waves': {
+          var ids = o.waves || S.def.waves.map(function (_, i) { return i; }), left = 0, spawned = true;
+          ids.forEach(function (i) { if (!S.waves[i].spawned) spawned = false; });
+          G.ents.forEach(function (e) { if (e.kind === 'unit' && !e.dead && e.wave !== undefined && ids.indexOf(e.wave) >= 0) left++; });
+          r.done = spawned && left === 0;
+          if (spawned && left) {
+            r.text += ' (wrogów: ' + left + ')';
+            G.ents.forEach(function (e) { if (!r.at && e.kind === 'unit' && !e.dead && e.wave !== undefined && ids.indexOf(e.wave) >= 0) r.at = { x: e.x, y: e.y }; });
+          }
+          break;
+        }
+        case 'destroy': {
+          var bl = G.bldsOf(o.owner).filter(function (b) { return !o.type || b.type === o.type; });
+          r.done = bl.length === 0;
+          if (bl.length) { r.at = r.at || { x: bl[0].x, y: bl[0].y }; if (bl.length > 1) r.text += ' (zostało ' + bl.length + ')'; }
+          break;
+        }
+        case 'defeat':
+          r.done = G.bldsOf(o.owner).length === 0 && G.unitsOf(o.owner).length === 0;
+          if (!r.done) { var any = G.bldsOf(o.owner)[0] || G.unitsOf(o.owner)[0]; if (any) r.at = { x: any.x, y: any.y }; }
+          break;
+        case 'hold': {
+          var c = spot(o.at), rr = o.r || 3, mineN = 0, foe = 0;
+          G.ents.forEach(function (e) {
+            if (e.kind !== 'unit' || e.dead || Math.hypot(e.x - c.x, e.y - c.y) > rr) return;
+            if (e.owner === me) mineN++; else if (hostile(e.owner, me)) foe++;
+          });
+          var ht = S.hold[o.id] || 0;
+          if (mineN && !foe) ht += S.dt;
+          S.hold[o.id] = ht;
+          r.done = ht >= o.t;
+          r.text += ' (' + Math.floor(Math.min(ht, o.t)) + '/' + o.t + ' s' + (foe ? ', wróg na miejscu' : (mineN ? '' : ', brak twoich wojsk')) + ')';
+          break;
+        }
+        case 'escort': {
+          var cv = S.convoy;
+          r.done = cv.arrived >= o.need;
+          r.text += ' (dotarło ' + cv.arrived + '/' + o.need + ')';
+          var lead = convoyUnits()[0];
+          r.dest = spot(S.def.convoy.to);
+          r.at = lead ? { x: lead.x, y: lead.y } : r.at;
+          break;
+        }
+        default: break;
+      }
+      return r;
+    }
+    function updateConvoy(S) {
+      var c = S.def.convoy, cv = S.convoy, dest = spot(c.to);
+      if (!cv.departed && G.t >= c.departAt) { cv.departed = true; say(c.msg || 'Kupcy ruszają w drogę.'); }
+      var list = convoyUnits();
+      list.forEach(function (u) {
+        if (Math.hypot(u.x - dest.x, u.y - dest.y) <= 2.2) {
+          u.dead = true; u.vanished = true; G.vanished.add(u.id); cv.arrived++;
+          say('Wóz kupiecki dotarł bezpiecznie (' + cv.arrived + '/' + c.n + ').');
+          return;
+        }
+        if (!cv.departed) return;
+        // wóz bez rozkazu (dojechał do punktu albo nie znalazł drogi) dostaje go ponownie, najwyżej co 2 s
+        u.reT = (u.reT || 0) - S.dt;
+        if (u.order.type === 'idle' && u.reT <= 0) { u.reT = 2; giveOrder(u, { type: 'move', x: Math.floor(dest.x) + 0.5, y: Math.floor(dest.y) + 0.5 }); }
       });
-      // Najemnicy bez rozkazu ruszają na osadę.
-      if (myBlds.length) {
-        var target = myBlds.find(function (b) { return b.type === 'hall'; }) || myBlds[0];
-        var idle = raiders.filter(function (u) { return u.order.type === 'idle'; });
-        if (idle.length) G.cmd.move(idle, target.x, target.y, true);
-      }
-      S.obj = [
-        { text: 'Odbuduj folwark', done: countDone(0, 'farm') > 0 },
-        { text: 'Zbuduj koszary', done: countDone(0, 'barracks') > 0 },
-        { text: 'Wyszkol ' + def.raidNeed + ' żołnierzy', done: P.stats.army >= def.raidNeed },
-        { text: 'Odeprzyj napad najemników', done: S.raidSpawned && raiders.length === 0 }
-      ];
-      if (S.obj.every(function (o) { return o.done; })) {
-        G.over = { win: true, reason: 'Napad odparty. Misja wykonana.', t: G.t };
-      } else if (!myBlds.length) {
+      cv.lost = c.n - cv.arrived - list.filter(function (u) { return !u.dead; }).length;
+    }
+    function checkMission(dt) {
+      var S = G.scenario, def = S.def, me = def.player === undefined ? 0 : def.player, P = G.players[me];
+      if (G.over) return;
+      S.dt = dt || 0;
+      if (def.msgs) def.msgs.forEach(function (m, i) { if (G.t >= m.t) say(m.text, 'm' + i); });
+      // fale: o czasie albo po wykonaniu wskazanego celu
+      (def.waves || []).forEach(function (w, i) {
+        if (S.waves[i].spawned) return;
+        if (w.convoyX !== undefined) {
+          var lead = convoyUnits().reduce(function (b, u) { return Math.max(b, u.x); }, -1);
+          if (lead >= w.convoyX) spawnWave(i);
+        } else if (w.after !== undefined) {
+          if (S.done[w.after] !== undefined && G.t >= S.done[w.after] + (w.delay || 0)) spawnWave(i);
+        } else if (G.t >= w.at) spawnWave(i);
+      });
+      if (S.convoy) updateConvoy(S);
+      // wrogowie z fal bez rozkazu ruszają na cel
+      var myBlds = G.bldsOf(me);
+      var idleBy = {};
+      G.ents.forEach(function (e) {
+        if (e.kind !== 'unit' || e.dead || e.wave === undefined || e.order.type !== 'idle' || e.hold) return;
+        (idleBy[e.wave] = idleBy[e.wave] || []).push(e);
+      });
+      Object.keys(idleBy).forEach(function (wi) {
+        var t = waveTarget(def.waves[wi]);
+        if (t) G.cmd.move(idleBy[wi], t.x, t.y, true);
+      });
+      // cele: kolejne pojawiają się po wykonaniu poprzednich (after); wykonany cel zostaje wykonany
+      var obj = [];
+      def.objectives.forEach(function (o, i) {
+        var id = o.id || ('o' + i);
+        o.id = id;
+        if (o.after !== undefined && S.done[o.after] === undefined) return;
+        var r = S.done[id] !== undefined ? { done: true, text: o.text, at: null } : evalObjective(o, S, P, me);
+        if (r.done && S.done[id] === undefined) { S.done[id] = G.t; if (o.doneMsg) say(o.doneMsg); }
+        r.id = id; r.optional = !!o.optional;
+        obj.push(r);
+      });
+      S.obj = obj;
+      var pending = def.objectives.some(function (o) { return !o.optional && S.done[o.id] === undefined; });
+      if (!pending) {
+        G.over = { win: true, reason: def.winText || 'Misja wykonana.', t: G.t };
+      } else if (!myBlds.length && !def.noBaseOk) {
         G.over = { win: false, reason: 'Stracono wszystkie budynki.', t: G.t };
+      } else if (S.convoy && def.convoy && S.convoy.n - S.convoy.lost < (def.convoy.need || 1)) {
+        G.over = { win: false, reason: 'Konwój został rozbity.', t: G.t };
+      } else if (def.limit && G.t >= def.limit) {
+        G.over = { win: false, reason: 'Czas minął.', t: G.t };
       }
+    }
+    function mmss(t) { t = Math.max(0, Math.ceil(t)); var m = Math.floor(t / 60), s2 = t % 60; return m + ':' + (s2 < 10 ? '0' : '') + s2; }
+
+    // Bezczynne jednostki stojące jedna na drugiej rozchodzą się powoli na boki (tylko na przejezdne pola).
+    var sepT = 0;
+    function separate() {
+      var cells = new Map(), list = [];
+      G.ents.forEach(function (e) {
+        if (e.kind !== 'unit' || e.dead) return;
+        list.push(e);
+        var k = Math.floor(e.x * 2) * 4096 + Math.floor(e.y * 2);
+        var c = cells.get(k); if (c) c.push(e); else cells.set(k, [e]);
+      });
+      list.forEach(function (u) {
+        if (u.order.type !== 'idle' || u.moving || u.building) return;
+        var cx = Math.floor(u.x * 2), cy = Math.floor(u.y * 2), px = 0, py = 0, n = 0;
+        for (var a = -1; a <= 1; a++) for (var b = -1; b <= 1; b++) {
+          var c = cells.get((cx + a) * 4096 + cy + b);
+          if (!c) continue;
+          for (var i = 0; i < c.length; i++) {
+            var o = c[i]; if (o === u) continue;
+            var dx = u.x - o.x, dy = u.y - o.y, d = Math.sqrt(dx * dx + dy * dy), min = 0.42;
+            if (d >= min) continue;
+            if (d < 1e-4) { dx = (u.id % 7) - 3 || 1; dy = (u.id % 5) - 2 || 1; d = Math.sqrt(dx * dx + dy * dy); }
+            px += dx / d * (min - d); py += dy / d * (min - d); n++;
+          }
+        }
+        if (!n) return;
+        var nx = u.x + R.clamp(px * 0.5, -0.12, 0.12), ny = u.y + R.clamp(py * 0.5, -0.12, 0.12);
+        if (passable(Math.floor(nx), Math.floor(ny))) { u.x = nx; u.y = ny; }
+      });
     }
 
     G.step = function (dt) {
@@ -560,9 +788,11 @@
       list.forEach(function (e) { if (e.kind === 'bld' && !e.dead) updateBuilding(e, dt); });
       list.forEach(function (e) { if (e.kind === 'unit' && !e.dead) updateUnit(e, dt); });
       reap();
+      sepT -= dt;
+      if (sepT <= 0) { sepT = 0.25; separate(); }
       G.fogT -= dt;
       if (G.fogT <= 0) { G.fogT = 0.2; updateFog(); }
-      if (G.scenario) checkMission(); else checkVictory();
+      if (G.scenario) checkMission(dt); else checkVictory();
       updateFx(dt);
     };
     function updateFx(dt) {
@@ -595,7 +825,7 @@
       while (out.length < n) out.push(out[out.length - 1]);
       return out;
     }
-    function alive(list) { return list.filter(function (e) { return e && !e.dead; }); }
+    function alive(list) { return list.filter(function (e) { return e && !e.dead && !(e.def && e.def.scripted); }); }
 
     G.cmd.move = function (units, x, y, amove) {
       units = alive(units).filter(function (u) { return u.kind === 'unit'; });
@@ -607,7 +837,7 @@
     };
     G.cmd.attack = function (units, target) {
       alive(units).forEach(function (u) {
-        if (u.kind !== 'unit' || !u.def.dmg || target.owner === u.owner) return;
+        if (u.kind !== 'unit' || !u.def.dmg || !hostile(target.owner, u.owner)) return;
         giveOrder(u, { type: 'attack', target: target.id, resume: null });
         u.hold = false;
       });
@@ -728,14 +958,14 @@
     G.bname = bname;
     G.enemyOf = function (owner) {
       for (var i = 0; i < G.players.length; i++) {
-        if (i !== owner && G.players[i].hadBase && !G.players[i].defeated) return i;
+        if (hostile(i, owner) && G.players[i].hadBase && !G.players[i].defeated) return i;
       }
       return -1;
     };
     G.nearestEnemyUnit = function (owner, x, y, r) {
       var best = null, bd = r;
       G.ents.forEach(function (e) {
-        if (e.kind !== 'unit' || e.dead || e.owner === owner || e.owner < 0) return;
+        if (e.kind !== 'unit' || e.dead || !hostile(e.owner, owner)) return;
         var d = Math.hypot(e.x - x, e.y - y);
         if (d < bd) { bd = d; best = e; }
       });
@@ -752,6 +982,13 @@
     G.objectives = function () { return G.scenario ? G.scenario.obj : []; };
     G.stamp = stamp;
     G.updateFog = updateFog;
+
+    // Misja (budynki, wojska, konwój) i przeciwnicy komputerowi — po zdefiniowaniu całego API symulacji.
+    if (G.scenario) setupScenario(G.scenario.def);
+    G.players.forEach(function (P, i) {
+      var pc = cfg.players[i];
+      if (P.hadBase && !pc.human && pc.ai !== false) P.ai = R.createAI(G, i, P.level, { stance: pc.stance, firstAttack: pc.firstAttack });
+    });
 
     // Startowa mgła i pierwszy przebieg.
     updateFog();

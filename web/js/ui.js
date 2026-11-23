@@ -85,7 +85,14 @@
       case 'setup-level': setup.level = arg; renderSetup(); break;
       case 'setup-opp': setup.opp = arg; renderSetup(); break;
       case 'start-skirmish': app.beginGame(skirmishCfg()); break;
-      case 'start-mission': app.beginGame(missionCfg(arg)); break;
+      case 'start-mission': showBrief(arg); break;
+      case 'brief-go': if (briefId !== null) app.beginGame(missionCfg(briefId)); break;
+      case 'next-mission': {
+        var cur = app.state().G && app.state().G.scenario ? app.state().G.scenario.def.id : 0;
+        var nx = R.MISSIONS.filter(function (x) { return x.id === cur + 1 && x.ready; })[0];
+        if (nx) showBrief(nx.id); else UI.showScreen('campaign');
+        break;
+      }
       case 'exit': $('menu-note').textContent = 'W wersji przeglądarkowej zamknij po prostu kartę lub okno.'; break;
       case 'fullscreen': app.toggleFullscreen(); break;
       case 'scroll': app.setScroll(parseInt(arg, 10)); break;
@@ -108,14 +115,32 @@
       ]
     };
   }
+  // Ukończone misje zapamiętane w przeglądarce (bez blokowania kolejnych: każdą misję można zagrać).
+  var DONE_KEY = 'rz1667.campaign.done';
+  function doneList() { try { return JSON.parse(window.localStorage.getItem(DONE_KEY) || '[]'); } catch (e) { return []; } }
+  UI.markDone = function (id) {
+    try { var d = doneList(); if (d.indexOf(id) < 0) { d.push(id); window.localStorage.setItem(DONE_KEY, JSON.stringify(d)); } } catch (e) { /* bez zapisu */ }
+  };
+  var briefId = null;
+  function showBrief(id) {
+    var m = R.MISSIONS.filter(function (x) { return String(x.id) === String(id); })[0];
+    if (!m) return;
+    briefId = m.id;
+    $('brief-tag').textContent = 'Misja ' + m.id + ' z ' + R.MISSIONS.length + ' · ' + m.tag;
+    $('brief-title').textContent = m.name;
+    $('brief-text').textContent = m.brief || m.desc;
+    $('brief-obj').innerHTML = m.objectives.map(function (o) {
+      return '<li>' + esc(o.text) + (o.after ? ' <span class="tag">(później)</span>' : '') + (o.optional ? ' <span class="tag">(opcjonalnie)</span>' : '') + '</li>';
+    }).join('');
+    $('brief-tips').innerHTML = (m.tips || []).map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('');
+    UI.showScreen('brief');
+  }
+  UI.showBrief = showBrief;
   function missionCfg(id) {
     var m = R.MISSIONS.filter(function (x) { return String(x.id) === String(id); })[0];
     return {
-      map: m.map, seed: 77, mission: m, start: m.start,
-      players: [
-        { faction: 'rz', human: true },
-        { faction: 'szwedzi', human: false, base: false, name: 'Najemnicy (fikcja)' }
-      ]
+      map: m.map, seed: m.seed || 77, mission: m, start: m.start,
+      players: m.players.map(function (p) { return Object.assign({ human: false }, p); })
     };
   }
 
@@ -148,11 +173,13 @@
   function renderCampaign() {
     var box = $('camp-list');
     if (!box) return;
+    var done = doneList();
     box.innerHTML = '<p class="intro">' + esc(R.CAMPAIGN.intro) + '</p>' + R.MISSIONS.map(function (m) {
       var btn = m.ready
         ? '<button data-act="start-mission" data-arg="' + m.id + '">Graj</button>'
         : '<button disabled>W przygotowaniu</button>';
       return '<div class="mission"><div><b>' + m.id + '. ' + esc(m.name) + '</b> <span class="tag">[' + esc(m.tag) + ']</span>' +
+        (done.indexOf(m.id) >= 0 ? '<span class="done-mark">✔ ukończona</span>' : '') +
         '<p>' + esc(m.desc) + '</p></div>' + btn + '</div>';
     }).join('');
   }
@@ -176,8 +203,8 @@
       var os = G.scenario.obj.map(function (o) { return (o.done ? '1' : '0') + o.text; }).join('|');
       if (os !== objSig) {
         objSig = os;
-        $('objectives').innerHTML = '<h4>' + esc(G.scenario.def.name) + '</h4><ul>' + G.scenario.obj.map(function (o) {
-          return '<li class="' + (o.done ? 'done' : '') + '">' + (o.done ? '✔ ' : '○ ') + esc(o.text) + '</li>';
+        $('objectives').innerHTML = '<h4>' + esc(G.scenario.def.id + '. ' + G.scenario.def.name) + '</h4><ul>' + G.scenario.obj.map(function (o) {
+          return '<li class="' + (o.done ? 'done' : (o.optional ? 'opt' : '')) + '">' + (o.done ? '✔ ' : (o.at ? '◎ ' : '○ ')) + esc(o.text) + '</li>';
         }).join('') + '</ul>';
       }
     }
@@ -289,9 +316,21 @@
       '<tr><td>Zebrane złoto</td><td>' + P.stats.gathered.gold + '</td></tr>' +
       '<tr><td>Zebrane drewno</td><td>' + P.stats.gathered.wood + '</td></tr>' +
       '</table>';
+    var sc = G.scenario, hasNext = false;
+    if (sc) {
+      if (win) UI.markDone(sc.def.id);
+      hasNext = win && R.MISSIONS.some(function (x) { return x.id === sc.def.id + 1 && x.ready; });
+      $('over-obj').innerHTML = sc.obj.map(function (o) { return '<li class="' + (o.done ? 'done' : 'fail') + '">' + (o.done ? '✔ ' : '✗ ') + esc(o.text) + '</li>'; }).join('');
+    } else $('over-obj').innerHTML = '';
+    $('over-next').classList.toggle('hidden', !hasNext);
+    $('over-camp').classList.toggle('hidden', !sc);
     UI.showScreen('over');
     $('screen-over').classList.remove('hidden');
   };
 
-  UI.resetRound = function () { cmdSig = ''; msgSig = ''; objSig = ''; infoSig = ''; };
+  UI.resetRound = function () {
+    // null, a nie '': pusty stan nowej gry też musi nadpisać to, co zostało z poprzedniej
+    cmdSig = null; msgSig = null; objSig = null; infoSig = null;
+    ['msgs', 'objectives', 'info', 'cmds'].forEach(function (id) { if ($(id)) $(id).innerHTML = ''; });
+  };
 })(RZ);

@@ -189,14 +189,29 @@
     resize();
     R.UI.showScreen('game');
   };
-  // Start z ekranem ładowania: wypalanie grafiki trwa chwilę, więc najpierw pokazujemy komunikat.
+  // Start z ekranem ładowania: grafika (teren, budynki, ikony, pierwsze klatki jednostek) przygotowuje się
+  // po kawałku na próbnej kopii gry, z paskiem postępu; potem startuje właściwa gra z gotowych zasobów.
   app.beginGame = function (c) {
-    var ld = document.getElementById('loading');
+    var ld = document.getElementById('loading'), bar = document.getElementById('loading-bar');
     if (!ld) { app.startGame(c); return; }
     ld.classList.remove('hidden');
-    window.setTimeout(function () {
+    if (bar) bar.style.width = '0%';
+    var jobs = null, i = 0, token = {};
+    app._loading = token;
+    function finish() {
       try { app.startGame(c); } finally { ld.classList.add('hidden'); }
-    }, 40);
+    }
+    function chunk() {
+      if (app._loading !== token) return;
+      try {
+        if (!jobs) jobs = R.artJobs(R.createGame(c));
+        var t0 = performance.now();
+        while (i < jobs.length && performance.now() - t0 < 60) jobs[i++]();
+        if (bar) bar.style.width = Math.round(100 * i / jobs.length) + '%';
+      } catch (e) { i = jobs ? jobs.length : 0; jobs = jobs || []; }
+      if (i < jobs.length) window.setTimeout(chunk, 0); else window.setTimeout(finish, 0);
+    }
+    window.setTimeout(chunk, 30);
   };
   app.toMenu = function () {
     G = null; screen = 'menu';

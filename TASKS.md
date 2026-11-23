@@ -15,6 +15,8 @@ Kolejność według wartości dla gracza. Zaznaczone ukończone zadania są w PR
 - [ ] Zapis i wczytanie gry.
 - [ ] Mgła wojny dla AI (obecnie AI widzi całą mapę).
 - [ ] Kościół i zamek jako budynki gracza: dziś stoją tylko w krajobrazie za granicą mapy. Jako budynki wymagają kosztu, roli i zmian w AI.
+- [ ] Sprawdzić trudność misji 2–8 na graczach (dziś ustawiona na podstawie bota).
+- [ ] Rozsuwanie jednostek także w ruchu (dziś tylko bezczynnych).
 - [ ] Wypalanie sprite'ów w Web Workerze, żeby start rozgrywki nie blokował strony na 2–3 s.
 - [ ] Animacje bezczynności (oddech, rozglądanie się) i osobna animacja śmierci budynków (gruzy).
 - [ ] Rozsuwanie jednostek, żeby się nie nakładały.

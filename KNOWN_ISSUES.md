@@ -19,7 +19,7 @@ Do tego czasu skrypty `build_game.bat` i `run_game.bat` **nie istnieją**, bo ni
 Zależy od punktu 1.
 
 ## Grafika (sprite'y wypalane z modeli 3D, Canvas 2D)
-- **Start rozgrywki trwa 2–3 s** (zmierzone 2,3–2,5 s w headless Chrome). W tym czasie strona maluje teren i wypala budynki, a na ekranie jest plansza „Przygotowanie pola bitwy…”. Strona wtedy nie reaguje.
+- **Start rozgrywki trwa 2–3 s.** Grafika przygotowuje się w porcjach z paskiem postępu; najdłuższa przerwa w odświeżaniu strony zmierzona w headless Chrome to ok. 260 ms (wcześniej ok. 960 ms).
 - **Klatki animacji jednostek dopiekają się w tle.** Przez pierwsze sekundy po pojawieniu się nowego typu jednostki widać jej uproszczoną animację (najbliższa gotowa klatka), aż wypalą się wszystkie kierunki.
 - **Kościół i zamek są tylko krajobrazem.** Stoją w pasie za granicą mapy, razem z wiatrakiem i chatami. Nie są budynkami gracza: dodanie ich do listy budynków zmieniłoby ekonomię i AI.
 - **Grafikę tworzy kod, nie grafik.** Modele są zbudowane z prostych brył z proceduralnymi fakturami. Twarzy, dłoni i drobnych detali postaci nie widać, a przy największym zbliżeniu widać uproszczenia.
@@ -34,13 +34,15 @@ Zależy od punktu 1.
 
 ## Ograniczenia gry
 
-- **Kampania**: grywalna jest tylko misja 1 z 8 (patrz CAMPAIGN.md).
+- **Kampania**: wszystkie 8 misji jest grywalnych, ale ich trudność ustawiono na podstawie gier bota, a nie ludzi. Misja 8 jest wyraźnie najtrudniejsza. Kolejność nie jest wymuszana: każdą misję można zagrać od razu.
+- **Wozy kupieckie** jadą najkrótszą drogą, nie zawsze środkiem traktu.
+- **Postęp kampanii** zapisuje się w pamięci przeglądarki; w trybie prywatnym lub po wyczyszczeniu danych znaczniki ukończenia znikają.
 - **Mapy**: 3 zamiast 6 z planu.
 - **Rozpiska jednostek uproszczona**: brak części wariantów z planu (np. smoka i pikiniera). Kilka jednostek ma jedną wersję zamiast kilku. Szczegóły w FACTIONS.md.
 - **Brak dźwięku i muzyki**.
 - **Brak zapisu i wczytania gry**.
 - **AI widzi całą mapę**: nie działa na nim mgła wojny.
-- **Jednostki nakładają się**: brak rozsuwania przy zbiorze w jednym punkcie.
+- **Jednostki w ruchu i w walce mogą się nakładać.** Rozsuwają się tylko bezczynne (od wersji 0.5.0).
 - **Balans jest wstępny**. Na trudnym poziomie niebroniona baza przegrywa po kilku minutach. W jednym przebiegu testowym Ratusz padł po 4 min 37 s.
 
 ## Ograniczenia środowiska testowego

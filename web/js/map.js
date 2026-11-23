@@ -44,7 +44,9 @@
     }
 
     // Bazy: lewy dolny róg (gracz) i prawy górny (przeciwnik). Pozycje to lewy górny róg Ratusza 4x4.
-    m.starts = [{ x: 5, y: h - 10 }, { x: w - 9, y: 5 }];
+    // Mapy misji mogą podać własne pozycje (ujemne liczone od prawej lub dolnej krawędzi).
+    function W(v, size) { return v < 0 ? size + v : v; }
+    m.starts = def.starts ? def.starts.map(function (p) { return { x: W(p[0], w), y: W(p[1], h) }; }) : [{ x: 5, y: h - 10 }, { x: w - 9, y: 5 }];
     var hubs = m.starts.map(function (s) { return { x: s.x + 2, y: s.y + 2 }; });
     hubs.forEach(function (c) { reserve(c.x, c.y, 5.5); });
 
@@ -61,6 +63,31 @@
       }
     }
 
+    // Trakty (mapy misji): pas ubitej ziemi wolny od drzew; przez rzekę tworzy bród.
+    (def.road || []).forEach(function (line) {
+      for (var sgi = 0; sgi + 1 < line.length; sgi++) {
+        var ax = W(line[sgi][0], w), ay = W(line[sgi][1], h), bx = W(line[sgi + 1][0], w), by = W(line[sgi + 1][1], h);
+        var steps = Math.ceil(Math.hypot(bx - ax, by - ay) * 3);
+        for (var st = 0; st <= steps; st++) {
+          var rx = ax + (bx - ax) * st / steps, ry = ay + (by - ay) * st / steps;
+          for (var oj = -1; oj <= 1; oj++) for (var oi = -1; oi <= 1; oi++) {
+            var qi = Math.floor(rx) + oi, qj = Math.floor(ry) + oj;
+            if (!inb(qi, qj) || Math.hypot(qi + 0.5 - rx, qj + 0.5 - ry) > 1.05) continue;
+            m.terrain[K(qi, qj)] = T.DIRT;
+          }
+          reserve(rx, ry, 2.2);
+        }
+      }
+    });
+    // Place pod umocnienia z misji: bez drzew i skał.
+    (def.clear || []).forEach(function (c) {
+      var cx = W(c[0], w), cy = W(c[1], h);
+      reserve(cx, cy, c[2]);
+      for (var j = Math.floor(cy - c[2]); j <= Math.ceil(cy + c[2]); j++) for (var i = Math.floor(cx - c[2]); i <= Math.ceil(cx + c[2]); i++) {
+        if (inb(i, j) && Math.hypot(i + 0.5 - cx, j + 0.5 - cy) <= c[2] && m.terrain[K(i, j)] === T.WATER && c[3]) m.terrain[K(i, j)] = T.GRASS;
+      }
+    });
+
     // Złoże w pobliżu każdej bazy, a potem neutralne złoża.
     var mineSpots = [];
     function setMine(x, y) {
@@ -74,7 +101,8 @@
       reserve(x + 1, y + 1, 2.6);
     }
     hubs.forEach(function (c, idx) {
-      setMine(idx === 0 ? Math.round(c.x + 7) : Math.round(c.x - 9), idx === 0 ? Math.round(c.y - 5) : Math.round(c.y + 5));
+      if (idx < 2) setMine(idx === 0 ? Math.round(c.x + 7) : Math.round(c.x - 9), idx === 0 ? Math.round(c.y - 5) : Math.round(c.y + 5));
+      else setMine(Math.round(c.x + (c.x < w / 2 ? 7 : -9)), Math.round(c.y + (c.y < h / 2 ? 5 : -7)));
     });
     for (var t = 0, placed = 0; placed < def.mines && t < 3000; t++) {
       var mx = randInt(4, w - 6), my = randInt(4, h - 6);
@@ -119,9 +147,9 @@
     }
 
     // Połączenie baz: jeśli lasy zamknęły przejście, wycinamy korytarz wzdłuż linii między bazami.
-    function connected() {
+    function connected(target) {
       var seen = new Uint8Array(n), q = [], s = hubs[0];
-      var si = Math.floor(s.x), sj = Math.floor(s.y), gi = Math.floor(hubs[1].x), gj = Math.floor(hubs[1].y);
+      var si = Math.floor(s.x), sj = Math.floor(s.y), gi = Math.floor(target.x), gj = Math.floor(target.y);
       q.push(K(si, sj)); seen[K(si, sj)] = 1;
       for (var qh = 0; qh < q.length; qh++) {
         var c = q[qh], ci = c % w, cj = (c - ci) / w;
@@ -137,8 +165,8 @@
       }
       return false;
     }
-    if (!connected()) {
-      var a0 = hubs[0], a1 = hubs[1], vx = a1.x - a0.x, vy = a1.y - a0.y, len2 = vx * vx + vy * vy;
+    for (var hb = 1; hb < hubs.length; hb++) if (!connected(hubs[hb])) {
+      var a0 = hubs[0], a1 = hubs[hb], vx = a1.x - a0.x, vy = a1.y - a0.y, len2 = vx * vx + vy * vy;
       for (var cj2 = 0; cj2 < h; cj2++) {
         for (var ci2 = 0; ci2 < w; ci2++) {
           var px = ci2 + 0.5 - a0.x, py = cj2 + 0.5 - a0.y;

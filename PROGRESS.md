@@ -6,13 +6,13 @@ Stan na dzień wydania przeglądarkowego (0.4.0-web, grafika wypalana z modeli 3
 |---|---|---|
 | Dane gry (jednostki, budynki, frakcje, technologie, mapy, misje) | Gotowe | `data.js`, testy logiki |
 | Generator map i A* | Gotowe, sprawdzone | testy spójności 3 map, ścieżki |
-| Silnik: ekonomia, produkcja, walka, zwycięstwo, mgła wojny | Gotowe, sprawdzone | 26 testów Node |
+| Silnik: ekonomia, produkcja, walka, zwycięstwo, mgła wojny, sojusze, scenariusze misji | Gotowe, sprawdzone | 38 testów Node |
 | AI (3 poziomy) | Gotowe, sprawdzone | partie AI kontra AI kończą się zwycięzcą; AI w Chrome buduje i szkoli |
 | Grafika 2.5D wypalana z modeli 3D: budynki 4 frakcji, jednostki z animacjami w 8 kierunkach, malowany teren, woda, cząstki, mgła | Gotowe, sprawdzone w Chrome (headless) | zrzuty z rozgrywki i arkusze sprite'ów oglądane ręcznie, testy E2E; nie sprawdzono na prawdziwym ekranie ani karcie graficznej |
-| Interfejs (menu z ilustracją, HUD z ikonami, portrety, panel poleceń, ekran końca) | Gotowe, sprawdzone w Chrome | 50 sprawdzeń E2E |
+| Interfejs (menu z ilustracją, HUD z ikonami, portrety, panel poleceń, ekran końca) | Gotowe, sprawdzone w Chrome | 52 sprawdzenia E2E |
 | Sterowanie myszą i klawiaturą (kamera: strzałki, krawędź ekranu, kółko) | Gotowe, sprawdzone w Chrome | kliknięcia, zaznaczanie prostokątem na ekranie, grupy, rozkazy PPM, zoom, przewijanie |
 | Kościół i zamek | Częściowo | stoją w krajobrazie za granicą mapy (tylko tło); jako budynki gracza nie istnieją, patrz TASKS.md |
-| Kampania | 1 z 8 misji grywalna | misja 1 startuje i kończy się w E2E |
+| Kampania | 8 z 8 misji grywalnych | każda wygrana przez bota w testach Node; odprawa i misja 1 w E2E; ręcznie nie przechodzono |
 | Wersja przeglądarkowa (`dist/index.html`) | Gotowe | `scripts/build_web.sh` |
 | Wersja desktopowa (Stratagus) | **Nie zrealizowana** | blokery w KNOWN_ISSUES.md |
 | Paczka Windows | **Nie zrealizowana** | zależy od wersji desktopowej |
@@ -28,3 +28,4 @@ Stan na dzień wydania przeglądarkowego (0.4.0-web, grafika wypalana z modeli 3
 - Renderowanie 3D (WebGL) w miejsce 2D na Canvas: `gl.js` (macierze, shadery, siatki), `render.js` (scena i nakładka), kamera z kółkiem i Q/E, testy E2E przepisane na API 3D.
 - Widok izometryczny 2.5D na Canvas 2D w miejsce 3D: `art.js` (proceduralny teren, budynki, jednostki i złoża w czterech frakcjach), `render.js` (rzut izometryczny, sortowanie po głębokości, mgła, nakładka), usunięto `gl.js` i Q/E. Zaznaczanie prostokątem liczone na ekranie. Czytelniejszy HUD: znacznik frakcji, złota ramka minimapy, jednostki za budynkiem dorysowywane na wierzchu.
 - Grafika wypalana z modeli 3D w miejsce rysunków 2D: `bake.js` (renderer programowy z cieniami i materiałami), `models.js` i `units.js` (modele budynków, jednostek, przyrody), `art.js` (atlasy klatek, malowany teren), `render.js` (woda, cząstki, chorągwie, miękka mgła, sylwetki za budynkami). Animacje jednostek w 8 kierunkach, ciała poległych, pnie po ściętych drzewach, pas krajobrazu za granicą mapy. Nowy wygląd menu i HUD z ikonami wypalanymi z modeli. Płótno w rozdzielczości ekranu (HiDPI), zoom wokół kursora.
+- Wersja 0.5.0: ogólny silnik scenariuszy (cele: budowa, armia, jednostki, fale, przetrwanie, zniszczenie, utrzymanie terenu, eskorta), sojusze graczy, mapy kampanii z traktami i placami pod twierdze, wóz kupiecki, misje 2–8, odprawy, zapis ukończonych misji, „Następna misja”, znaczniki celów. Poprawki: AI wraca do porzuconych budów i równoważy złoto z drewnem, bezczynne jednostki się rozsuwają, ładowanie bitwy w porcjach z paskiem postępu, czyszczenie komunikatów między grami.

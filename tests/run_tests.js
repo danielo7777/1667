@@ -272,6 +272,102 @@ test('misja 1 wygrywalna przez gracza sterowanego AI (samouczek działa)', () =>
   assert(G.over && G.over.win, 'brak zwycięstwa po 15 min: ' + JSON.stringify(G.over) + ' cele=' + JSON.stringify(G.scenario.obj.map((o) => o.done)));
 });
 
+console.log('\n== Misje 2–8 i silnik scenariuszy ==');
+function missionGame(m, level) {
+  return R.createGame({ map: m.map, seed: m.seed, mission: m, start: m.start,
+    players: m.players.map((p, i) => Object.assign({}, p, { human: false }, i === 0 ? { level: level || 'normal' } : {})) });
+}
+test('każda misja startuje, ma cele i mapę z dojściem do baz wroga', () => {
+  for (const m of R.MISSIONS) {
+    assert(m.ready && R.MAP_BY_ID[m.map], 'misja ' + m.id + ' gotowa i ma mapę');
+    const G = missionGame(m);
+    run(G, 1);
+    assert(G.scenario.obj.length >= 1, 'misja ' + m.id + ': cele');
+    assert(!G.over, 'misja ' + m.id + ': nie kończy się od razu');
+    for (let i = 1; i < G.map.starts.length; i++) {
+      const a = G.map.starts[0], b = G.map.starts[i];
+      assert(R.findPath(G.map, a.x + 2, a.y + 5, (x, y) => Math.abs(x - (b.x + 2)) <= 3 && Math.abs(y - (b.y + 5)) <= 3, b.x + 2, b.y + 5, 20000), 'misja ' + m.id + ': droga do bazy ' + i);
+    }
+  }
+});
+test('sojusznicy się nie atakują, wrogowie tak', () => {
+  const m = R.MISSIONS.find((x) => x.id === 8), G = missionGame(m);
+  assert(!G.hostile(1, 2) && G.hostile(0, 1) && G.hostile(0, 2) && G.hostile(2, 0), 'drużyny');
+  eq(G.enemyOf(1), 0, 'AI armii północnej celuje w gracza');
+  const a = G.spawn(1, 'szwedzi.infantry', 30, 24), b = G.spawn(2, 'moskwa.infantry', 30.6, 24);
+  run(G, 3);
+  eq(a.hp, a.maxHp, 'sojusznik nie bije sojusznika');
+  eq(b.hp, b.maxHp, 'i odwrotnie');
+});
+test('wozy kupieckie nie słuchają rozkazów, a konwój dojeżdża traktem', () => {
+  const m = R.MISSIONS.find((x) => x.id === 2), G = missionGame(m);
+  const w = G.unitsOf(0).filter((u) => u.tag === 'convoy');
+  eq(w.length, 3, 'trzy wozy');
+  const x0 = w[0].x;
+  G.cmd.move(w, 5, 5, false);
+  eq(w[0].order.type, 'idle', 'rozkaz zignorowany');
+  for (const u of G.unitsOf(1)) G.applyDamage(u, 99999, w[0]);
+  for (let i = 0; i < 300 && !G.over; i++) { run(G, 1); for (const u of G.unitsOf(1)) G.applyDamage(u, 99999, G.unitsOf(0)[0]); }
+  assert(w[0].x !== x0 || w[0].dead, 'wozy ruszyły');
+  assert(G.scenario.convoy.arrived >= 2 && G.scenario.convoy.lost === 0, 'dojechały wozy: ' + JSON.stringify(G.scenario.convoy));
+  assert(G.over && G.over.win, 'misja wygrana po dojeździe konwoju');
+});
+test('AI wraca do porzuconej budowy', () => {
+  const G = mkGame({ players: [{ faction: 'rz', human: true }, { faction: 'kozacy', human: false, level: 'normal' }] });
+  run(G, 90);
+  const site = G.bldsOf(1).find((b) => !b.complete) || (() => { const h = G.bldsOf(1)[0]; const s2 = G.findSpot('barracks', h.x, h.y, 14); G.players[1].res.wood += 200; G.place(1, 'barracks', s2.x, s2.y, [], true); return G.bldsOf(1).find((b) => !b.complete); })();
+  for (const u of G.unitsOf(1)) if (u.order.type === 'build') G.cmd.stop([u]);
+  const p0 = site.progress;
+  run(G, 40);
+  assert(site.complete || site.progress > p0 + 0.05, 'budowa ruszyła dalej: ' + p0.toFixed(2) + ' -> ' + site.progress.toFixed(2));
+});
+test('bezczynne jednostki nie stoją jedna na drugiej', () => {
+  const G = mkGame({ players: [{ faction: 'rz', human: true }, { faction: 'kozacy', human: false, ai: false }] });
+  const us = [];
+  for (let i = 0; i < 6; i++) us.push(G.spawn(0, 'rz.infantry', 20.5, 18.5));
+  run(G, 4);
+  let minD = 9;
+  for (let i = 0; i < us.length; i++) for (let j = i + 1; j < us.length; j++) minD = Math.min(minD, Math.hypot(us[i].x - us[j].x, us[i].y - us[j].y));
+  assert(minD > 0.3, 'najmniejszy odstęp ' + minD.toFixed(2));
+});
+// Bot sprawdzający wygrywalność: AI prowadzi ekonomię i obronę strony gracza, a gdy jest cel z miejscem
+// na mapie i dość wojska, armia rusza tam marszem z atakiem (armaty strzelają w budynek z celu).
+function missionBot(m, level, maxT) {
+  const G = R.createGame({ map: m.map, seed: m.seed, mission: m, start: m.start,
+    players: m.players.map((p) => Object.assign({}, p, { human: false })) });
+  const opts = { army: true, attackSize: 18 };
+  G.players[0].ai = R.createAI(G, 0, level, opts);
+  let botT = 0;
+  while (!G.over && G.t < maxT) {
+    G.step(R.STEP);
+    if ((botT -= R.STEP) > 0) continue;
+    botT = 3;
+    const first = G.scenario.obj.find((o) => !o.done && !o.optional);
+    const obj = first && first.at ? first : null, def = first && m.objectives.find((o) => o.id === first.id);
+    const army = G.unitsOf(0).filter((u) => u.def.role !== 'worker' && !u.def.scripted);
+    if (def && def.kind === 'units') G.bldsOf(0).forEach((b) => { if (b.complete && b.queue.length < 2) G.trainUnit(b, def.slot || def.role); });
+    const hall = G.bldsOf(0).find((b) => b.type === 'hall'), threat = hall && G.nearestEnemyUnit(0, hall.x, hall.y, 13);
+    const go = army.filter((u) => u.order.type !== 'attack');
+    const pursue = !threat && obj && army.length >= (def && def.kind === 'escort' ? 1 : 14);
+    opts.army = !pursue && !(def && def.kind === 'units');
+    if (pursue && go.length) {
+      G.cmd.move(go, obj.at.x, obj.at.y, true);
+      if (def.kind === 'destroy') {
+        const tg = G.bldsOf(def.owner).filter((b) => !def.type || b.type === def.type).sort((a, b) => Math.hypot(a.x - obj.at.x, a.y - obj.at.y) - Math.hypot(b.x - obj.at.x, b.y - obj.at.y))[0];
+        const art = army.filter((u) => u.def.role === 'artillery');
+        if (tg && art.length) G.cmd.attack(art, tg);
+      }
+    }
+  }
+  return G;
+}
+for (const [id, level] of [[2, 'normal'], [3, 'normal'], [4, 'normal'], [5, 'normal'], [6, 'normal'], [7, 'normal'], [8, 'normal']]) {
+  test('misja ' + id + ' wygrywalna przez bota (' + level + ')', () => {
+    const m = R.MISSIONS.find((x) => x.id === id), G = missionBot(m, level, 1800);
+    assert(G.over && G.over.win, 'misja ' + id + ': ' + JSON.stringify(G.over) + ' t=' + G.t.toFixed(0) + ' cele=' + G.scenario.obj.map((o) => (o.done ? '+' : '-') + o.text).join(' | '));
+  });
+}
+
 console.log('\n== Symulacja AI kontra AI (stabilność) ==');
 test('partia AI kontra AI kończy się zwycięzcą (kilka ustawień, do 25 min gry)', () => {
   const setups = [

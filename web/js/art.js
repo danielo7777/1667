@@ -96,6 +96,11 @@
     tab.state.idle[dir] = 1; bakeCell(tab, 'idle', dir, 0);
     return tab.cells.idle[dir];
   };
+  // Natychmiastowe wypalenie klatki (ekran ładowania).
+  A.bakeFrame = function (defId, team, anim, dir, fr) {
+    var tab = tabOf(defId, team), i = dir * A.frames(anim) + fr;
+    if (!tab.cells[anim][i]) { tab.state[anim][i] = 1; bakeCell(tab, anim, dir, fr); }
+  };
   // Wypalanie w tle: do wyczerpania budżetu czasu (ms) w tej klatce.
   A.pump = function (budget) {
     var t0 = performance.now();
@@ -171,7 +176,28 @@
 
   /* Maluje teren mapy. Zwraca { cv, ox, oy, decor, fields } gdzie (ox, oy) to pozycja punktu świata (0,0) na płótnie,
    * a decor to lista statycznych ozdób {kind, v, x, y} sortowanych przez renderer razem z obiektami gry. */
+  // Teren zależy tylko od mapy i misji (generator jest powtarzalny), więc ostatni wynik jest zapamiętany.
+  var terrMemo = { key: null, val: null };
+  function terrKey(G) { return G.mapDef.id + '|' + (G.scenario ? G.scenario.def.id : '') + '|' + G.players.length; }
   A.terrain = function (G) {
+    var key = terrKey(G);
+    if (terrMemo.key === key) return terrMemo.val;
+    var job = paintTerrain(G);
+    job.steps.forEach(function (f) { f(); });
+    terrMemo.val = job.result(); terrMemo.key = key;
+    return terrMemo.val;
+  };
+  // Te same kroki osobno (ekran ładowania wykonuje je po kawałku).
+  A.terrainSteps = function (G) {
+    var key = terrKey(G);
+    if (terrMemo.key === key) return [];
+    var job = null;
+    var out = [function () { job = paintTerrain(G); }];
+    for (var i = 0; i < 40; i++) (function (n) { out.push(function () { if (job && job.steps[n]) job.steps[n](); }); })(i);
+    out.push(function () { if (!job) return; for (var n = 40; n < job.steps.length; n++) job.steps[n](); terrMemo.val = job.result(); terrMemo.key = key; });
+    return out;
+  };
+  function paintTerrain(G) {
     prepTex();
     var map = G.map, w = map.w, h = map.h, Mg = A.MARG, T = R.TERRAIN;
     var FW = w + 2 * Mg, FH = h + 2 * Mg, NF = 5, F = new Float32Array(FW * FH * NF);   // dirt, water, rock, forest, crop
@@ -251,8 +277,8 @@
     }
 
     var cv = document.createElement('canvas'); cv.width = CW; cv.height = CH;
-    var g = cv.getContext('2d'), STRIP = 96, f5 = [0, 0, 0, 0, 0];
-    for (var Y0 = 0; Y0 < CH; Y0 += STRIP) {
+    var g = cv.getContext('2d'), STRIP = 96, f5 = [0, 0, 0, 0, 0], steps = [], result = null;
+    for (var Ys = 0; Ys < CH; Ys += STRIP) steps.push((function (Y0) { return function () {
       var SHh = Math.min(STRIP, CH - Y0), img = g.createImageData(CW, SHh), D = img.data;
       for (var Yr = 0; Yr < SHh; Yr++) {
         var Y = Y0 + Yr, v = (Y + 0.5 - oy) / HH;
@@ -310,8 +336,9 @@
         }
       }
       g.putImageData(img, 0, Y0);
-    }
+    }; })(Ys));
 
+    steps.push(function () {
     // ---- detale wektorowe: kępy trawy, kwiaty, kamyki, koleiny, trzciny, snopki ----
     var rnd = R.rng((map.w * 7919 + map.h * 104729 + (map.trees.length | 0)) >>> 0);
     function fld(x, y, n) { return F[fi(Math.floor(x), Math.floor(y)) + n]; }
@@ -382,8 +409,10 @@
       decor.push({ kind: 'tree', v: tf, x: i + 0.2 + R.hash(i, j, 78) * 0.6, y: j + 0.2 + R.hash(i, j, 79) * 0.6, s: 0.66 + R.hash(i, j, 80) * 0.26 });
     }
     marks.forEach(function (mk) { decor.push({ kind: 'mark', v: mk.kind, seed: mk.seed || 0, x: mk.x, y: mk.y, big: mk.r }); });
-    return { cv: cv, ox: ox, oy: oy, decor: decor, roads: roads };
-  };
+    result = { cv: cv, ox: ox, oy: oy, decor: decor, roads: roads };
+    });
+    return { steps: steps, result: function () { return result; } };
+  }
 
   // Kafelkowalny wzór zmarszczek wody (rysowany pod terenem, przesuwany w czasie).
   A.waterPattern = function () {

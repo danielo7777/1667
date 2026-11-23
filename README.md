@@ -6,7 +6,7 @@ Strategia czasu rzeczywistego w klimacie XVII-wiecznej Rzeczypospolitej. Gra pow
 
 - **Wersja przeglądarkowa: grywalna.** Potyczka (4 frakcje, 3 mapy, 3 poziomy AI) oraz misja 1 kampanii.
 - **Wersja desktopowa na silniku Stratagus: nie została zbudowana.** Brakowało bibliotek SDL2 i Lua w środowisku, w którym powstał kod, a instalacja pakietów była tam zablokowana. Szczegóły w [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
-- **Kampania: 1 z 8 misji grywalna.** Pozostałe opisane w [CAMPAIGN.md](CAMPAIGN.md) jako zaplanowane.
+- **Kampania: 8 z 8 misji grywalnych** — samouczek, eskorta konwoju, zdobycie brodu, szarża husarii, obrona osady, oblężenie twierdzy i finał z dwiema sprzymierzonymi armiami. Szczegóły w [CAMPAIGN.md](CAMPAIGN.md).
 
 ## Jak zagrać
 
@@ -23,7 +23,7 @@ Sterowanie: [CONTROLS.md](CONTROLS.md).
 scripts/run_tests.sh
 ```
 
-Uruchamia składnię modułów, 26 testów logiki w Node oraz test E2E w headless Google Chrome (50 sprawdzeń, kliknięcia i klawisze przez protokół DevTools). Wyniki i to, czego testy nie obejmują: [TEST_REPORT.md](TEST_REPORT.md).
+Uruchamia składnię modułów, 38 testów logiki w Node (w tym wygrywalność każdej misji) oraz test E2E w headless Google Chrome (52 sprawdzenia, kliknięcia i klawisze przez protokół DevTools). Wyniki i to, czego testy nie obejmują: [TEST_REPORT.md](TEST_REPORT.md).
 
 ## Struktura repozytorium
 

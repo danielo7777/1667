@@ -1,3 +1,32 @@
+# Wydanie 0.5.0-web (cała kampania i poprawki błędów)
+
+## Nowe misje
+- **Grywalne są wszystkie misje 2–8.** Eskorta konwoju przez puszczę, zdobycie i utrzymanie brodu, szarża husarii na obóz regimentu, obrona osady przed buntem, wypędzenie formacji najemnej, oblężenie twierdzy i finał z dwiema sprzymierzonymi armiami. Opis w CAMPAIGN.md.
+- **Silnik scenariuszy.** Cele: budowa, armia, konkretne jednostki, fale wrogów, przetrwanie, zniszczenie budynków, utrzymanie terenu, eskorta. Cele mogą pojawiać się po kolei, a fale wchodzić o czasie, po wykonaniu celu albo gdy konwój minie punkt na trakcie.
+- **Sojusze**: gracze mogą być w jednej drużynie (finał). W potyczkach każdy gra sam, jak dotąd.
+- **Nowe mapy kampanii** (7) z traktami, oczyszczonymi placami pod umocnienia i trzema bazami w finale. Lista map potyczek się nie zmieniła.
+- **Wóz kupiecki**: nowy model 3D z koniem w zaprzęgu i woźnicą. Jedzie sam i nie przyjmuje rozkazów.
+- **Odprawa przed misją**, oznaczenie ukończonych misji, przycisk **„Następna misja”** po zwycięstwie, podsumowanie celów na ekranie końca.
+- **Znaczniki celów**: pulsujący pierścień z chorągiewką na mapie i migający punkt na minimapie. Panel celów pokazuje postęp.
+
+## Poprawione błędy
+- **AI porzucało budowy** po śmierci lub ucieczce budowniczego i nie wracało do nich, a mając dwie takie budowy przestawało się rozwijać. Teraz wysyła najbliższego pracownika.
+- **AI gromadziło drewno** (1300–2000) przy braku złota na wojsko. Teraz część drwali przechodzi do kopalni.
+- **Bezczynne jednostki stały jedna na drugiej.** Teraz się rozsuwają.
+- **Start bitwy blokował stronę** na prawie sekundę naraz. Teraz grafika przygotowuje się w porcjach z paskiem postępu.
+- **Komunikaty z poprzedniej gry** zostawały na ekranie po ponownym starcie lub w następnej misji.
+- **AI obrońców zawracało wojsko z fal misji** do punktu zbiórki; teraz wojsko z fal słucha tylko skryptu misji.
+- **Wojsko startowe misji przekraczało limit ludności**, przez co gracz nie mógł szkolić; silnik dostawia chaty.
+
+## Jakość
+- 38 testów logiki w Node: zaliczone, w tym wygrana bota w każdej misji.
+- 52 sprawdzenia E2E w headless Chrome: zaliczone, bez błędów JS.
+- Zasady potyczek się nie zmieniły. Zmiany w AI (powrót do budów, podział pracowników) działają też w potyczkach.
+
+## Czego w tym wydaniu nie ma
+- Ręcznego przejścia misji przez człowieka: trudność ustawiono na podstawie gier bota.
+- Wersji desktopowej na Stratagus, dźwięku i zapisu gry.
+
 # Wydanie 0.4.0-web (grafika wypalana z modeli 3D)
 
 ## Co się zmieniło

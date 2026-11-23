@@ -808,5 +808,5 @@
     DEC[kind](m, seed || 0);
     return m;
   };
-  X.gable = gable; X.frustum = frustum; X.pole = pole; X.wheel = wheel;
+  X.gable = gable; X.frustum = frustum; X.pole = pole; X.wheel = wheel; X.wagon = wagon; X.barrel = barrel; X.crate = crate;
 })(RZ);

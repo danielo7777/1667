@@ -9,7 +9,8 @@
     hard:   { think: 0.9, workers: 13, attack: 6,  hardMode: true,  towers: 3 }
   };
 
-  R.createAI = function (G, owner, level) {
+  R.createAI = function (G, owner, level, opts) {
+    opts = opts || {};
     var L = LEVEL[level] || LEVEL.normal;
     var P = G.players[owner];
     var F = R.FACTIONS[P.faction];
@@ -43,6 +44,28 @@
       if (!spot) return;
       var builder = workers.find(function (u) { return u.order.type === 'idle'; }) || workers.find(function (u) { return u.order.type === 'gather'; });
       G.place(owner, want, spot.x, spot.y, builder ? [builder] : [], true);
+    }
+
+    // Porzucone budowy (budowniczy zginął, uciekł albo nie znalazł drogi): wysyłamy najbliższego pracownika.
+    function resumeBuilds(blds, workers) {
+      blds.forEach(function (b) {
+        if (b.complete) return;
+        var busy = workers.some(function (u) { return u.order.type === 'build' && u.order.bld === b.id; });
+        if (busy) return;
+        var free = workers.filter(function (u) { return u.order.type === 'idle' || u.order.type === 'gather'; });
+        if (!free.length) return;
+        var best = free.reduce(function (a, u) { return Math.hypot(u.x - b.x, u.y - b.y) < Math.hypot(a.x - b.x, a.y - b.y) ? u : a; });
+        G.cmd.build([best], b);
+      });
+    }
+    // Złoto jest potrzebne do wojska: gdy drewna jest dużo więcej, część drwali przechodzi do kopalni.
+    function balanceGather(workers) {
+      if (P.res.wood < 400 || P.res.wood < P.res.gold * 3) return;
+      var lumberjacks = workers.filter(function (u) { return u.order.type === 'gather' && u.order.kind === 'wood' && u.carryAmt === 0; });
+      var miners = workers.filter(function (u) { return u.order.type === 'gather' && u.order.kind === 'gold'; });
+      if (lumberjacks.length <= 2 || miners.length >= lumberjacks.length * 2) return;
+      var u = lumberjacks[0], r = G.nearestRes('gold', u.x, u.y, 60);
+      if (r) G.cmd.gather([u], r);
     }
 
     function gatherIdle(workers) {
@@ -94,7 +117,7 @@
         return;
       }
       if (attacking && army.length < 3) attacking = false;
-      if (!attacking && army.length >= L.attack) attacking = true;
+      if (!attacking && army.length >= (opts.attackSize || L.attack) && opts.stance !== 'defend' && G.t >= (opts.firstAttack || 0)) attacking = true;
       if (!attacking) {
         var far = idle.filter(function (u) { return Math.hypot(u.x - rally.x, u.y - rally.y) > 3; });
         if (far.length) G.cmd.move(far, rally.x, rally.y, false);
@@ -119,14 +142,16 @@
       var hall = blds.find(function (b) { return b.type === 'hall'; });
       if (!hall) return;
       var workers = units.filter(function (u) { return u.def.role === 'worker'; });
-      var army = units.filter(function (u) { return u.def.role !== 'worker'; });
+      var army = units.filter(function (u) { return u.def.role !== 'worker' && !u.def.scripted && u.wave === undefined; });
 
       if (workers.length < L.workers && hall.complete && hall.queue.length < 2) G.trainUnit(hall, 'worker');
       if (blds.filter(function (b) { return !b.complete; }).length < 2) planBuild(blds, workers);
+      resumeBuilds(blds, workers);
       gatherIdle(workers);
+      balanceGather(workers);
       research(blds);
       train(blds, army);
-      if (hall.complete) command(blds, army, hall);
+      if (hall.complete && opts.army !== false) command(blds, army, hall);
     }
 
     return {

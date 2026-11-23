@@ -15,8 +15,8 @@
 
   function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
   function fract(x) { return x - Math.floor(x); }
-  function unitRadius(d) { return d.role === 'cavalry' ? 0.42 : (d.role === 'artillery' ? 0.55 : 0.26); }
-  function unitTop(d) { return d.role === 'cavalry' ? (d.wings ? 74 : 62) : (d.role === 'artillery' ? 46 : 42); }
+  function unitRadius(d) { return d.role === 'cavalry' ? 0.42 : (d.role === 'artillery' || d.role === 'wagon' ? 0.55 : 0.26); }
+  function unitTop(d) { return d.role === 'cavalry' ? (d.wings ? 74 : 62) : (d.role === 'artillery' ? 46 : (d.role === 'wagon' ? 52 : 42)); }
   function rgba(hex, a) { var n = parseInt(hex.slice(1), 16); return 'rgba(' + ((n >> 16) & 255) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + a + ')'; }
   function lighten(hex, f) { var n = parseInt(hex.slice(1), 16), r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255; return 'rgb(' + Math.round(r + (255 - r) * f) + ',' + Math.round(g + (255 - g) * f) + ',' + Math.round(b + (255 - b) * f) + ')'; }
 
@@ -76,22 +76,36 @@
   }
 
   // Wypala z góry wszystko, co na pewno będzie widać, żeby rozgrywka nie przycinała.
-  R.prepareArt = function (G) {
-    var teams = A.teams(G), s, v;
-    for (s = 0; s < 4; s++) for (v = 0; v < 3; v++) A.tree(s, v);
-    for (v = 0; v < 5; v++) A.rock(v);
-    A.mine(); A.stump(); A.waterPattern();
-    [2, 3, 4].forEach(function (sz) { A.yard(sz); for (var st = 0; st < 3; st++) A.site(sz, st); });
+  // Lista zadań przygotowania grafiki (każde trwa do kilkuset ms), żeby ekran ładowania mógł je
+  // wykonywać po kawałku, pokazywać postęp i nie blokować strony.
+  R.artJobs = function (G) {
+    var teams = A.teams(G), jobs = [], s, v;
+    A.terrainSteps(G).forEach(function (f) { jobs.push(f); });
+    for (s = 0; s < 4; s++) for (v = 0; v < 3; v++) (function (s2, v2) { jobs.push(function () { A.tree(s2, v2); }); })(s, v);
+    jobs.push(function () { for (var k = 0; k < 5; k++) A.rock(k); A.mine(); A.stump(); A.waterPattern(); });
+    [2, 3, 4].forEach(function (sz) { jobs.push(function () { A.yard(sz); for (var st = 0; st < 3; st++) A.site(sz, st); }); });
     G.players.forEach(function (P, i) {
-      Object.keys(R.BUILDINGS).forEach(function (t) { if (!R.BUILDINGS[t].only || R.BUILDINGS[t].only === P.faction) A.building(t, P.faction, teams[i]); });
+      Object.keys(R.BUILDINGS).forEach(function (t) {
+        if (!R.BUILDINGS[t].only || R.BUILDINGS[t].only === P.faction) jobs.push(function () { A.building(t, P.faction, teams[i]); });
+      });
     });
-    // ikony do panelu poleceń gracza
     var me = G.players[G.me];
     if (me) {
-      R.BUILD_MENU.forEach(function (t) { if (!R.BUILDINGS[t].only || R.BUILDINGS[t].only === me.faction) A.icon('bld', t, me.faction, teams[G.me], 56); });
-      Object.keys(R.UNIT).forEach(function (id) { if (R.UNIT[id].faction === me.faction) A.icon('unit', id, me.faction, teams[G.me], 56); });
+      jobs.push(function () {
+        R.BUILD_MENU.forEach(function (t) { if (!R.BUILDINGS[t].only || R.BUILDINGS[t].only === me.faction) A.icon('bld', t, me.faction, teams[G.me], 56); });
+      });
+      Object.keys(R.UNIT).forEach(function (id) { if (R.UNIT[id].faction === me.faction && R.UNIT[id].role !== 'wagon') jobs.push(function () { A.icon('unit', id, me.faction, teams[G.me], 56); }); });
+      // pierwsze klatki jednostek startowych, żeby nie dopiekały się w trakcie gry
+      var seen = {};
+      G.ents.forEach(function (e) {
+        if (e.kind !== 'unit' || seen[e.type + e.owner]) return;
+        seen[e.type + e.owner] = 1;
+        jobs.push(function () { for (var d = 0; d < 8; d++) A.bakeFrame(e.type, teams[e.owner], 'idle', d, 0); });
+      });
     }
+    return jobs;
   };
+  R.prepareArt = function (G) { R.artJobs(G).forEach(function (j) { j(); }); };
 
   R.createRenderer = function (canvas, G) {
     var ctx = canvas.getContext('2d');
@@ -294,7 +308,7 @@
       ust.forEach(function (st, id) {
         if (alive.has(id)) return;
         var e = G.ents.get(id);
-        if ((!e || e.dead) && t - st.seen < 0.5) corpses.push({ type: st.type, owner: st.owner, dir: st.dir, x: st.x, y: st.y, t: t });
+        if ((!e || e.dead) && t - st.seen < 0.5 && !(G.vanished && G.vanished.has(id))) corpses.push({ type: st.type, owner: st.owner, dir: st.dir, x: st.x, y: st.y, t: t });
         if (!e || e.dead || t - st.seen > 1) ust.delete(id);
       });
       knownTrees.forEach(function (pos, id) { if (!trees.has(id)) { stumps.push({ x: pos[0] + 0.5, y: pos[1] + 0.5 }); knownTrees.delete(id); } });
@@ -396,6 +410,23 @@
           var rr = e.sub === 'mine' ? 1.15 : 0.45; ellipsePath(it.sx, it.sy, rr * HW * SQ2 * k, rr * HH * SQ2 * k); ctx.lineWidth = 1.6; ctx.strokeStyle = '#f2d878'; ctx.stroke();
         }
       });
+      // znaczniki celów misji: pulsujący pierścień i złota chorągiewka
+      if (G.scenario && G.scenario.obj) G.scenario.obj.forEach(function (o, oi) {
+        if (o.done || o.optional) return;
+        [o.at, o.dest].forEach(function (pt, pi) {
+          if (!pt) return;
+          var p = toScreen(pt.x, pt.y, 0), ph = (t * 1.6 + oi * 0.3 + pi * 0.5) % 1, base = pi ? 1.4 : 1.1;
+          for (var rr = 0; rr < 2; rr++) {
+            var u = (ph + rr * 0.5) % 1, r = base * (0.6 + u * 0.8);
+            ellipsePath(p[0], p[1], r * HW * SQ2 * k, r * HH * SQ2 * k);
+            ctx.lineWidth = 2.4; ctx.strokeStyle = 'rgba(255,214,90,' + (0.85 * (1 - u)).toFixed(3) + ')'; ctx.stroke();
+          }
+          if (pi || !o.text.match(/wozy/)) {
+            ctx.strokeStyle = '#2a1c10'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(p[0], p[1] - 34 * k); ctx.stroke();
+            drawFlag(p[0], p[1] - 34 * k, { color: '#e8b830', trim: '#7a1a20' }, t, oi * 2 + pi);
+          }
+        });
+      });
       pings = pings.filter(function (pg) {
         var u = (t - pg.t) / 0.6; if (u >= 1) return false;
         var p = toScreen(pg.x, pg.y, 0), r = (pg.r || 0.55) * (1 - u * 0.7);
@@ -457,7 +488,7 @@
       list.forEach(function (it) {
         var e = it.e; if (!e) return;
         if (it.kind === 'unit') {
-          if (e.hp < e.maxHp || sel.has(e.id)) hpBar(it.sx, it.sy - (unitTop(e.def) + 8) * k, e.def.role === 'cavalry' || e.def.role === 'artillery' ? 30 : 22, e.hp / e.maxHp);
+          if (e.hp < e.maxHp || sel.has(e.id) || e.tag === 'convoy') hpBar(it.sx, it.sy - (unitTop(e.def) + 8) * k, e.def.role === 'cavalry' || e.def.role === 'artillery' || e.def.role === 'wagon' ? 30 : 22, e.hp / e.maxHp);
         } else if (it.kind === 'bld') {
           var bw = 30 + (e.size - 2) * 14, top = it.sy - Math.min(it.spr.top || 60, 60 + e.size * 34) * k - 8;
           if (!e.complete) bar(it.sx, top - 8, bw, e.progress || 0, '#c9a03a', '#ffe59a');
@@ -493,7 +524,7 @@
 
     // ---- wskazywanie ----
     function hitUnit(it, px, py) {
-      var role = it.e.def.role, half = (role === 'cavalry' ? 22 : (role === 'artillery' ? 30 : 12)) * k;
+      var role = it.e.def.role, half = (role === 'cavalry' ? 22 : (role === 'artillery' || role === 'wagon' ? 30 : 12)) * k;
       return Math.abs(px - it.sx) <= half && py <= it.sy + 5 * k && py >= it.sy - unitTop(it.e.def) * k;
     }
     function hitStatic(it, px, py) {
@@ -597,6 +628,14 @@
         c.fillStyle = '#0a0806'; c.fillRect(ex * sx - s / 2 - 1, ey * sy - s / 2 - 1, s + 2, s + 2);
         c.fillStyle = e.kind === 'res' ? '#f2c94c' : lighten((teams[e.owner] || teams[0]).color, e.owner === G.me ? 0.25 : 0.12);
         c.fillRect(ex * sx - s / 2, ey * sy - s / 2, s, s);
+      });
+      if (G.scenario && G.scenario.obj && Math.floor(performance.now() / 450) % 2 === 0) G.scenario.obj.forEach(function (o) {
+        if (o.done || o.optional) return;
+        [o.at, o.dest].forEach(function (pt) {
+          if (!pt) return;
+          c.strokeStyle = '#000'; c.lineWidth = 3; c.beginPath(); c.arc(pt.x * sx, pt.y * sy, 5, 0, Math.PI * 2); c.stroke();
+          c.strokeStyle = '#ffd65a'; c.lineWidth = 2; c.beginPath(); c.arc(pt.x * sx, pt.y * sy, 5, 0, Math.PI * 2); c.stroke();
+        });
       });
       var vp = rd.viewPoly ? rd.viewPoly() : null;
       if (vp) {
