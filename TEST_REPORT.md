@@ -1,4 +1,4 @@
-# Raport testów: wersja 0.5.0-web (kampania 8 misji i poprawki błędów)
+# Raport testów: wersja 0.6.0-web (dwie kampanie, 13 misji)
 
 Każdy wynik poniżej pochodzi z faktycznego uruchomienia w tym środowisku. Nic nie jest oznaczone jako sprawdzone, jeśli nie zostało uruchomione.
 
@@ -10,7 +10,9 @@ Każdy wynik poniżej pochodzi z faktycznego uruchomienia w tym środowisku. Nic
 `node --check` dla 11 modułów w `web/js/` (`data.js`, `map.js`, `game.js`, `ai.js`, `bake.js`, `models.js`, `units.js`, `art.js`, `render.js`, `ui.js`, `app.js`): **OK**.
 
 ## 2. Testy logiki silnika (Node)
-`node tests/run_tests.js`: **38 zaliczonych, 0 nieudanych**.
+`node tests/run_tests.js`: **46 zaliczonych, 0 nieudanych**.
+
+Nowe w 0.6.0 (8): podział na dwie kampanie (8 + 5 misji, unikalne id); jeńcy są neutralni i przechodzą do gracza dopiero po rozbiciu straży; śmierć posła kończy misję porażką; zniszczenie kryjówek pomija wszystkie napady; **misje 9–13 wygrywa bot** (czasy w CAMPAIGN.md).
 
 Testy ładują `data.js`, `map.js`, `game.js` i `ai.js`. Moduły grafiki nie są w nich ładowane; sprawdza je test E2E.
 

@@ -89,8 +89,8 @@
       case 'brief-go': if (briefId !== null) app.beginGame(missionCfg(briefId)); break;
       case 'next-mission': {
         var cur = app.state().G && app.state().G.scenario ? app.state().G.scenario.def.id : 0;
-        var nx = R.MISSIONS.filter(function (x) { return x.id === cur + 1 && x.ready; })[0];
-        if (nx) showBrief(nx.id); else UI.showScreen('campaign');
+        var nx = nextOf(cur);
+        if (nx !== null) showBrief(nx); else UI.showScreen('campaign');
         break;
       }
       case 'exit': $('menu-note').textContent = 'W wersji przeglądarkowej zamknij po prostu kartę lub okno.'; break;
@@ -122,11 +122,19 @@
     try { var d = doneList(); if (d.indexOf(id) < 0) { d.push(id); window.localStorage.setItem(DONE_KEY, JSON.stringify(d)); } } catch (e) { /* bez zapisu */ }
   };
   var briefId = null;
+  function campOf(m) { return R.CAMPAIGNS.filter(function (c) { return c.id === m.campaign; })[0] || R.CAMPAIGNS[0]; }
+  function nextOf(id) {
+    var m = R.MISSIONS.filter(function (x) { return x.id === id; })[0];
+    if (!m) return null;
+    var c = campOf(m), i = c.missions.indexOf(id);
+    return i >= 0 && i + 1 < c.missions.length ? c.missions[i + 1] : null;
+  }
   function showBrief(id) {
     var m = R.MISSIONS.filter(function (x) { return String(x.id) === String(id); })[0];
     if (!m) return;
     briefId = m.id;
-    $('brief-tag').textContent = 'Misja ' + m.id + ' z ' + R.MISSIONS.length + ' · ' + m.tag;
+    var camp = campOf(m);
+    $('brief-tag').textContent = camp.title + ' · misja ' + (camp.missions.indexOf(m.id) + 1) + ' z ' + camp.missions.length + ' · ' + m.tag;
     $('brief-title').textContent = m.name;
     $('brief-text').textContent = m.brief || m.desc;
     $('brief-obj').innerHTML = m.objectives.map(function (o) {
@@ -174,13 +182,16 @@
     var box = $('camp-list');
     if (!box) return;
     var done = doneList();
-    box.innerHTML = '<p class="intro">' + esc(R.CAMPAIGN.intro) + '</p>' + R.MISSIONS.map(function (m) {
-      var btn = m.ready
-        ? '<button data-act="start-mission" data-arg="' + m.id + '">Graj</button>'
-        : '<button disabled>W przygotowaniu</button>';
-      return '<div class="mission"><div><b>' + m.id + '. ' + esc(m.name) + '</b> <span class="tag">[' + esc(m.tag) + ']</span>' +
-        (done.indexOf(m.id) >= 0 ? '<span class="done-mark">✔ ukończona</span>' : '') +
-        '<p>' + esc(m.desc) + '</p></div>' + btn + '</div>';
+    box.innerHTML = R.CAMPAIGNS.map(function (c) {
+      var n = c.missions.filter(function (id) { return done.indexOf(id) >= 0; }).length;
+      return '<h3 class="camp-title">' + esc(c.title) + ' <span class="tag">(' + n + '/' + c.missions.length + ' ukończonych)</span></h3><p class="intro">' + esc(c.intro) + '</p>' +
+        c.missions.map(function (id, k) {
+          var m = R.MISSIONS.filter(function (x) { return x.id === id; })[0];
+          var btn = m.ready ? '<button data-act="start-mission" data-arg="' + m.id + '">Graj</button>' : '<button disabled>W przygotowaniu</button>';
+          return '<div class="mission"><div><b>' + (k + 1) + '. ' + esc(m.name) + '</b> <span class="tag">[' + esc(m.tag) + ']</span>' +
+            (done.indexOf(m.id) >= 0 ? '<span class="done-mark">✔ ukończona</span>' : '') +
+            '<p>' + esc(m.desc) + '</p></div>' + btn + '</div>';
+        }).join('');
     }).join('');
   }
 
@@ -191,7 +202,8 @@
       $('r-gold').textContent = Math.floor(me.res.gold);
       $('r-wood').textContent = Math.floor(me.res.wood);
       $('r-food').textContent = Math.floor(me.res.food);
-      $('r-sup').textContent = G.supplyUsed(G.me) + '/' + G.supplyCap(G.me);
+      var cap = G.supplyCap(G.me);
+      $('r-sup').textContent = cap > 0 ? G.supplyUsed(G.me) + '/' + cap : String(G.supplyUsed(G.me));
       $('r-fname').textContent = R.FACTIONS[me.faction] ? R.FACTIONS[me.faction].name : me.faction;
       $('r-fcolor').style.background = me.color;
     }
@@ -203,8 +215,8 @@
       var os = G.scenario.obj.map(function (o) { return (o.done ? '1' : '0') + o.text; }).join('|');
       if (os !== objSig) {
         objSig = os;
-        $('objectives').innerHTML = '<h4>' + esc(G.scenario.def.id + '. ' + G.scenario.def.name) + '</h4><ul>' + G.scenario.obj.map(function (o) {
-          return '<li class="' + (o.done ? 'done' : (o.optional ? 'opt' : '')) + '">' + (o.done ? '✔ ' : (o.at ? '◎ ' : '○ ')) + esc(o.text) + '</li>';
+        $('objectives').innerHTML = '<h4>' + esc(G.scenario.def.name) + '</h4><ul>' + G.scenario.obj.map(function (o) {
+          return '<li class="' + (o.done ? 'done' : (o.optional ? 'opt' : '')) + '">' + (o.done ? '✔ ' : (o.info ? '⌛ ' : (o.at ? '◎ ' : '○ '))) + esc(o.text) + '</li>';
         }).join('') + '</ul>';
       }
     }
@@ -319,8 +331,8 @@
     var sc = G.scenario, hasNext = false;
     if (sc) {
       if (win) UI.markDone(sc.def.id);
-      hasNext = win && R.MISSIONS.some(function (x) { return x.id === sc.def.id + 1 && x.ready; });
-      $('over-obj').innerHTML = sc.obj.map(function (o) { return '<li class="' + (o.done ? 'done' : 'fail') + '">' + (o.done ? '✔ ' : '✗ ') + esc(o.text) + '</li>'; }).join('');
+      hasNext = win && nextOf(sc.def.id) !== null;
+      $('over-obj').innerHTML = sc.obj.filter(function (o) { return !o.info; }).map(function (o) { return '<li class="' + (o.done ? 'done' : 'fail') + '">' + (o.done ? '✔ ' : '✗ ') + esc(o.text) + '</li>'; }).join('');
     } else $('over-obj').innerHTML = '';
     $('over-next').classList.toggle('hidden', !hasNext);
     $('over-camp').classList.toggle('hidden', !sc);

@@ -6,7 +6,7 @@ Strategia czasu rzeczywistego w klimacie XVII-wiecznej Rzeczypospolitej. Gra pow
 
 - **Wersja przeglądarkowa: grywalna.** Potyczka (4 frakcje, 3 mapy, 3 poziomy AI) oraz misja 1 kampanii.
 - **Wersja desktopowa na silniku Stratagus: nie została zbudowana.** Brakowało bibliotek SDL2 i Lua w środowisku, w którym powstał kod, a instalacja pakietów była tam zablokowana. Szczegóły w [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
-- **Kampania: 8 z 8 misji grywalnych** — samouczek, eskorta konwoju, zdobycie brodu, szarża husarii, obrona osady, oblężenie twierdzy i finał z dwiema sprzymierzonymi armiami. Szczegóły w [CAMPAIGN.md](CAMPAIGN.md).
+- **Dwie kampanie, 13 misji, wszystkie grywalne.** „Popiół i korona” (8 misji): samouczek, eskorta konwoju, zdobycie brodu, szarża husarii, obrona osady, oblężenie twierdzy, finał. „Kresy w ogniu” (5 misji na nowych mapach): uwalnianie jeńców, obrona przełęczy, eskorta posła bez bazy, wyścig o złoto z limitem czasu, bitwa u boku sojusznika AI. Szczegóły w [CAMPAIGN.md](CAMPAIGN.md).
 
 ## Jak zagrać
 
@@ -23,7 +23,7 @@ Sterowanie: [CONTROLS.md](CONTROLS.md).
 scripts/run_tests.sh
 ```
 
-Uruchamia składnię modułów, 38 testów logiki w Node (w tym wygrywalność każdej misji) oraz test E2E w headless Google Chrome (52 sprawdzenia, kliknięcia i klawisze przez protokół DevTools). Wyniki i to, czego testy nie obejmują: [TEST_REPORT.md](TEST_REPORT.md).
+Uruchamia składnię modułów, 46 testów logiki w Node (w tym wygrywalność każdej misji) oraz test E2E w headless Google Chrome (52 sprawdzenia, kliknięcia i klawisze przez protokół DevTools). Wyniki i to, czego testy nie obejmują: [TEST_REPORT.md](TEST_REPORT.md).
 
 ## Struktura repozytorium
 

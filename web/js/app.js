@@ -185,6 +185,7 @@
     R.UI.resetRound();
     var hall = G.bldsOf(G.me).filter(function (b) { return b.type === 'hall'; })[0];
     if (hall) renderer.center(hall.x, hall.y);
+    else { var u0 = G.unitsOf(G.me)[0]; if (u0) renderer.center(u0.x, u0.y); }
     screen = 'game';
     resize();
     R.UI.showScreen('game');

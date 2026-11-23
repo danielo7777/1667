@@ -6,7 +6,7 @@ var RZ = {};
 (function (R) {
   'use strict';
 
-  R.VERSION = '0.5.0';
+  R.VERSION = '0.6.0';
   R.TILE = 32;                       // rozmiar kafelka w pikselach
   R.STEP = 0.05;                     // stały krok symulacji w sekundach
   R.CARRY = 10;                      // ile surowca pracownik niesie naraz
@@ -151,6 +151,11 @@ var RZ = {};
     hp: 340, armor: 3, dmg: 0, range: 0, cd: 1, speed: 0.9, sight: 6, acquire: 0, cost: {}, time: 1, supply: 0, trainer: 'hall'
   };
 
+  // Poseł królewski z misji eskortowej: słaby w walce konny dyplomata, którym kieruje gracz.
+  R.UNIT.envoy = Object.assign({}, R.UNIT['rz.cavalry'], {
+    id: 'envoy', name: 'Poseł królewski', slot: 'envoy', elite: false, hp: 220, armor: 2, dmg: 4, speed: 2.0, charge: 1, sight: 9
+  });
+
   // Mapy potyczek (generowane proceduralnie z ziarna — powtarzalne).
   R.MAPS = [
     { id: 'mazowsze', name: 'Mazowieckie pola', desc: 'Otwarte pola i rzadkie lasy.', seed: 1177, w: 48, h: 36, forest: 0.10, river: false, rocks: 0.004, mines: 3 },
@@ -167,7 +172,18 @@ var RZ = {};
     { id: 'zalew', name: 'Rozlewisko', seed: 7741, w: 56, h: 42, forest: 0.12, river: true, rocks: 0.006, mines: 4, clear: [[-9, 12, 5]] },
     { id: 'twierdza', name: 'Twierdza nad rzeką', seed: 8852, w: 60, h: 44, forest: 0.10, river: true, rocks: 0.005, mines: 4, clear: [[-8, 8, 8.5]] },
     { id: 'kresy', name: 'Pole bitwy na kresach', seed: 9963, w: 64, h: 48, forest: 0.13, river: false, rocks: 0.005, mines: 6,
-      starts: [[5, -10], [-9, 5], [-9, -10]] }
+      starts: [[5, -10], [-9, 5], [-9, -10]] },
+    // Kampania KRESY W OGNIU
+    { id: 'jeziora', name: 'Pojezierze', seed: 10441, w: 60, h: 44, forest: 0.12, river: false, rocks: 0.004, mines: 4,
+      lakes: [[21, 15, 5], [39, 29, 6], [14, 26, 3], [47, 11, 3.5], [30, 40, 3]] },
+    { id: 'przelecz', name: 'Przełęcz Wilcza', seed: 11552, w: 60, h: 44, forest: 0.10, river: false, rocks: 0.003, mines: 4,
+      walls: [[[16, 0], [26, 11], [33, 20], [42, 29], [50, 36], [60, 40]]], passes: [[26, 11, 2.6], [42, 29, 2.6]], hills: [[8, 8, 3], [52, 14, 3]] },
+    { id: 'rozstaje', name: 'Rozstaje nad Słuczą', seed: 12663, w: 64, h: 44, forest: 0.16, river: false, rocks: 0.004, mines: 3,
+      riverH: { y: 22, fords: [14, 46] }, clear: [[-6, 5, 3]] },
+    { id: 'gory', name: 'Złote Wzgórza', seed: 13774, w: 60, h: 46, forest: 0.10, river: false, rocks: 0.004, mines: 9,
+      hills: [[20, 12, 4], [34, 24, 5], [16, 34, 3.5], [46, 36, 4], [50, 18, 3.5], [30, 8, 3]], clear: [[-8, 8, 6]] },
+    { id: 'stepy', name: 'Dzikie Pola', seed: 14885, w: 72, h: 52, forest: 0.05, river: false, rocks: 0.004, mines: 8,
+      starts: [[5, -10], [5, 5], [-9, 5], [-9, -10]], lakes: [[36, 26, 4]], hills: [[24, 14, 3], [48, 38, 3]] }
   ];
   R.MAP_BY_ID = {};
   R.MAPS.concat(R.MISSION_MAPS).forEach(function (m) { R.MAP_BY_ID[m.id] = m; });
@@ -346,6 +362,144 @@ var RZ = {};
         { kind: 'destroy', owner: 2, text: 'Pokonaj armię wschodnią' }
       ],
       winText: 'Ogień i stal rozstrzygnęły wojnę. Kampania ukończona!'
+    },
+
+    // ---------------- Kampania 2: KRESY W OGNIU ----------------
+    {
+      id: 9, campaign: 'kresy', name: 'Jasyr', tag: 'fikcja', ready: true, map: 'jeziora', seed: 909,
+      desc: 'Odbij uprowadzonych chłopów z trzech obozów łupieżców i doprowadź ich do osady.',
+      brief: 'Łupieżcy napadli wsie nad jeziorami i uprowadzili dwunastu chłopów. Trzymają ich w trzech obozach. Rozbij straże, uwolnij jeńców i odprowadź ich do osady, zanim łupieżcy ruszą w pościg.',
+      tips: ['Jeniec przechodzi pod twoją komendę, gdy dotrze do niego twój żołnierz, a w pobliżu nie ma strażników ani wieży.', 'Uwolnieni chłopi mogą też zbierać surowce.', 'Musi przeżyć co najmniej 10 jeńców, dopóki nie dotrą do osady. Po uwolnieniu ruszy pościg.'],
+      start: { gold: 500, wood: 400, food: 10 },
+      players: [{ faction: 'rz', human: true }, { faction: 'moskwa', base: false, name: 'Łupieżcy (fikcja)' },
+        { faction: 'rz', base: false, neutral: true, name: 'Jeńcy', color: '#8f8a80', trim: '#d8d2c4' }],
+      setup: [
+        { owner: 0, blds: [{ type: 'barracks', at: { base: 0, dx: 6, dy: -1 } }, { type: 'stable', at: { base: 0, dx: 6, dy: 3 } }],
+          units: [{ u: 'cavalry', n: 4, at: { base: 0, dx: 8, dy: -4 } }, { u: 'infantry', n: 3, at: { base: 0, dx: 8, dy: -4 } }, { u: 'ranged', n: 2, at: { base: 0, dx: 8, dy: -4 } }] },
+        { owner: 1, blds: [{ type: 'tower', at: [48, 12] }, { type: 'tower', at: [33, 9] }, { type: 'tower', at: [45, 41] }],
+          units: [{ u: 'infantry', n: 3, at: [30, 6], hold: true }, { u: 'ranged', n: 2, at: [31, 7], hold: true },
+            { u: 'infantry', n: 3, at: [52, 9], hold: true }, { u: 'ranged', n: 2, at: [53, 10], hold: true },
+            { u: 'infantry', n: 2, at: [48, 39], hold: true }, { u: 'ranged', n: 3, at: [49, 39], hold: true }, { u: 'cavalry', n: 2, at: [47, 38], hold: true }] },
+        { owner: 2, units: [{ u: 'worker', n: 4, at: [29, 5], tag: 'captive' }, { u: 'worker', n: 4, at: [54, 7], tag: 'captive' }, { u: 'worker', n: 4, at: [50, 41], tag: 'captive' }] }
+      ],
+      rescue: { tag: 'captive', as: 'rescued' },
+      protect: [{ tags: ['captive', 'rescued'], min: 10, until: 'home', text: 'Zginęło zbyt wielu jeńców.' }],
+      waves: [
+        { at: 200, owner: 1, units: [['infantry', 3]], from: [-3, 22], target: 'hall', msg: 'Łupieżcy zapuszczają się pod osadę!' },
+        { after: 'free', delay: 6, owner: 1, units: [['cavalry', 3], ['infantry', 2]], from: [-3, -3], target: 'hall', msg: 'Pościg! Łupieżcy ruszyli za jeńcami.' }
+      ],
+      objectives: [
+        { id: 'free', kind: 'rescue', tag: 'captive', need: 10, text: 'Uwolnij jeńców', doneMsg: 'Jeńcy wolni! Prowadź ich do osady.' },
+        { id: 'home', kind: 'reach', tags: ['rescued'], at: { base: 0, dx: 0, dy: 0 }, r: 6, n: 10, after: 'free', text: 'Doprowadź uwolnionych do osady', doneMsg: 'Jeńcy są bezpieczni w osadzie.' },
+        { kind: 'waves', after: 'free', text: 'Odeprzyj pościg' }
+      ],
+      winText: 'Jeńcy wrócili do domów.'
+    },
+    {
+      id: 10, campaign: 'kresy', name: 'Przełęcz Wilcza', tag: 'tło historyczne', ready: true, map: 'przelecz', seed: 1010,
+      desc: 'Broń dwóch przełęczy przed ośmioma falami regimentu zaciężnego.',
+      brief: 'Grzbiet skalny przecina dolinę i da się go przejść tylko dwiema przełęczami. Zaciężny regiment będzie próbował przebić się do osady falami, coraz silniejszymi. Umocnij przejścia i wytrzymaj.',
+      tips: ['Przełęcze to wąskie gardła: wieże i muszkieterzy stojący za nimi biją wroga, zanim dojdzie do osady.', 'Fale przychodzą na zmianę przez północną i południową przełęcz.', 'Ostatnie fale mają armaty i gwardię: kuźnia pomoże.'],
+      start: { gold: 650, wood: 550, food: 10 },
+      players: [{ faction: 'rz', human: true }, { faction: 'szwedzi', base: false, name: 'Regiment zaciężny (fikcja)' }],
+      setup: [{ owner: 0, blds: [{ type: 'barracks', at: { base: 0, dx: 6, dy: -1 } }, { type: 'tower', at: [24, 15] }],
+        units: [{ u: 'infantry', n: 4, at: { base: 0, dx: 8, dy: -4 } }, { u: 'ranged', n: 3, at: { base: 0, dx: 8, dy: -4 } }] }],
+      waves: [
+        { at: 100, owner: 1, units: [['infantry', 3], ['ranged', 1]], from: [-4, 4], target: 'hall', msg: 'Pierwsza fala idzie na północną przełęcz!' },
+        { at: 170, owner: 1, units: [['infantry', 3], ['ranged', 2]], from: [-3, 24], target: 'hall', msg: 'Fala na południowej przełęczy!' },
+        { at: 240, owner: 1, units: [['infantry', 4], ['ranged', 2], ['cavalry', 1]], from: [-4, 4], target: 'hall', msg: 'Trzecia fala!' },
+        { at: 310, owner: 1, units: [['infantry', 4], ['ranged', 2], ['cavalry', 2]], from: [-3, 24], target: 'hall', msg: 'Czwarta fala, z konnicą!' },
+        { at: 380, owner: 1, units: [['infantry', 5], ['ranged', 3], ['cavalry', 2]], from: [-4, 4], target: 'hall', msg: 'Piąta fala!' },
+        { at: 450, owner: 1, units: [['infantry', 4], ['ranged', 3], ['cavalry', 2], ['artillery', 1]], from: [-3, 24], target: 'hall', msg: 'Szósta fala ciągnie działo!' },
+        { at: 520, owner: 1, units: [['infantry', 6], ['ranged', 3], ['cavalry', 3]], from: [-4, 4], target: 'hall', msg: 'Siódma fala!' },
+        { at: 590, owner: 1, units: [['infantry', 5], ['ranged', 4], ['cavalry', 3], ['elite', 2], ['artillery', 1]], from: [-3, 24], target: 'hall', msg: 'Ostatnia fala: gwardia i działa!' }
+      ],
+      objectives: [
+        { kind: 'build', type: 'tower', n: 3, optional: true, text: 'Postaw wieże przy przełęczach (zalecane)' },
+        { kind: 'survive', t: 600, text: 'Utrzymaj przełęcze do 10:00' },
+        { kind: 'waves', text: 'Rozbij wszystkie fale regimentu' }
+      ],
+      winText: 'Przełęcze utrzymane, regiment zawrócił.'
+    },
+    {
+      id: 11, campaign: 'kresy', name: 'Poselstwo', tag: 'fikcja', ready: true, map: 'rozstaje', seed: 1111,
+      desc: 'Przeprowadź posła królewskiego przez rzekę i strażnice do zamku.',
+      brief: 'Poseł królewski musi dotrzeć do zamku na północnym wschodzie. Nie masz osady, tylko eskortę. Rzekę można przejść dwoma brodami, oba strzeżone. Prowadź posła ostrożnie: jeśli zginie, misja przepadnie.',
+      tips: ['Posłem kierujesz sam. Jest słaby w walce: trzymaj go za eskortą.', 'Brody pilnują wieże. Rozbij straż, zanim poprowadzisz tamtędy posła.', 'Nie możesz szkolić nowych żołnierzy: oszczędzaj ludzi.'],
+      start: { gold: 0, wood: 0, food: 0 },
+      noBaseOk: true,
+      players: [{ faction: 'rz', human: true, base: false }, { faction: 'moskwa', base: false, name: 'Straż pograniczna (fikcja)' }],
+      setup: [
+        { owner: 0, units: [{ u: 'envoy', n: 1, at: [7, 38], tag: 'envoy' }, { u: 'cavalry', n: 3, at: [9, 36] }, { u: 'infantry', n: 5, at: [10, 38] }, { u: 'ranged', n: 4, at: [8, 35] }, { u: 'elite', n: 2, at: [11, 36] }] },
+        { owner: 1, blds: [{ type: 'tower', at: [14, 17] }, { type: 'tower', at: [47, 17] }, { type: 'tower', at: [-9, 11] }],
+          units: [{ u: 'infantry', n: 4, at: [14, 14] }, { u: 'ranged', n: 3, at: [15, 14] },
+            { u: 'infantry', n: 3, at: [46, 14] }, { u: 'ranged', n: 3, at: [47, 14] },
+            { u: 'cavalry', n: 3, at: [30, 8] },
+            { u: 'infantry', n: 4, at: [-10, 7] }, { u: 'ranged', n: 3, at: [-11, 8] }, { u: 'elite', n: 2, at: [-8, 6] }] }
+      ],
+      protect: [{ tags: ['envoy'], min: 1, text: 'Poseł zginął.' }],
+      waves: [
+        { near: { tag: 'envoy', at: [14, 22], r: 4 }, owner: 1, units: [['cavalry', 3]], from: [30, -1], target: [14, 22], msg: 'Konny pościg z południa!' },
+        { near: { tag: 'envoy', at: [-14, 14], r: 7 }, owner: 1, units: [['infantry', 3], ['ranged', 2]], from: [-2, 16], target: [-14, 12], msg: 'Zasadzka przed zamkiem!' }
+      ],
+      objectives: [
+        { kind: 'reach', tags: ['envoy'], at: [-6, 5], r: 3, text: 'Doprowadź posła do zamku' }
+      ],
+      winText: 'Poseł dotarł do zamku. Listy królewskie doręczone.'
+    },
+    {
+      id: 12, campaign: 'kresy', name: 'Złote Wzgórza', tag: 'fikcja', ready: true, map: 'gory', seed: 1212,
+      desc: 'Wydobądź 5000 złota w 12 minut, choć zbójcy napadają na kopalnie.',
+      brief: 'Skarb koronny jest pusty, a wzgórza kryją złoto. Masz 12 minut na wydobycie 5000 sztuk. Z kryjówek na północnym wschodzie co półtorej minuty wychodzą zbójcy. Możesz się bronić albo zniszczyć ich kryjówki i zakończyć napady.',
+      tips: ['Licz się z czasem: każdy chłop w kopalni się liczy.', 'Zniszczenie obu kryjówek zatrzyma kolejne napady.', 'Złoża są rozrzucone między wzgórzami, tartak i ratusz są punktami zbiórki.'],
+      start: { gold: 250, wood: 450, food: 8 },
+      limit: 720,
+      players: [{ faction: 'rz', human: true }, { faction: 'kozacy', base: false, name: 'Zbójcy górscy (fikcja)' }],
+      setup: [
+        { owner: 0, units: [{ u: 'worker', n: 3, at: { base: 0, dx: 3, dy: 3 } }, { u: 'infantry', n: 3, at: { base: 0, dx: 6, dy: -3 } }, { u: 'ranged', n: 2, at: { base: 0, dx: 6, dy: -3 } }] },
+        { owner: 1, blds: [{ type: 'barracks', at: [-10, 7], tag: 'kryjowka' }, { type: 'barracks', at: [-5, 12], tag: 'kryjowka' }, { type: 'tower', at: [-13, 12] }],
+          units: [{ u: 'infantry', n: 4, at: [-9, 11], hold: true }, { u: 'ranged', n: 3, at: [-8, 12], hold: true }] }
+      ],
+      waves: [120, 200, 280, 360, 440, 520, 600, 680].map(function (t, i) {
+        return { at: t, owner: 1, unless: 'hide', units: i % 3 === 2 ? [['cavalry', 3 + (i >> 1)], ['infantry', 2]] : [['infantry', 3 + (i >> 1)], ['ranged', 2 + (i >> 2)]], from: [-4, 4], target: 'hall', msg: i === 0 ? 'Zbójcy schodzą ze wzgórz!' : 'Kolejny napad zbójców!' };
+      }),
+      objectives: [
+        { kind: 'gather', res: 'gold', n: 5000, text: 'Wydobądź złoto' },
+        { id: 'hide', kind: 'destroy', owner: 1, tag: 'kryjowka', optional: true, text: 'Zniszcz kryjówki zbójców (koniec napadów)', doneMsg: 'Kryjówki spalone. Napady ustały.' }
+      ],
+      winText: 'Skarbiec pełny.'
+    },
+    {
+      id: 13, campaign: 'kresy', name: 'Ostatnia chorągiew', tag: 'fikcja', ready: true, map: 'stepy', seed: 1313,
+      desc: 'Razem z sojuszniczym pułkiem kozackim rozbij dwa obce korpusy na Dzikich Polach.',
+      brief: 'Na Dzikich Polach stoją dwa obce korpusy. Tym razem nie walczysz sam: w lewym górnym rogu obozuje sprzymierzony pułk kozacki, który ruszy na wroga razem z tobą. Pokonaj oba korpusy.',
+      tips: ['Sojusznik ma własną osadę i sam prowadzi wojsko. Jego jednostek nie możesz zaznaczać.', 'Wspólne natarcie na jeden korpus jest skuteczniejsze niż dwa osobne.', 'Mapa jest duża: kopalnie są też w środku pola.'],
+      start: { gold: 900, wood: 700, food: 14 },
+      players: [
+        { faction: 'rz', human: true },
+        { faction: 'kozacy', level: 'normal', team: 0, name: 'Sprzymierzony pułk (fikcja)', start: { gold: 600, wood: 500, food: 10 } },
+        { faction: 'szwedzi', level: 'normal', team: 1, firstAttack: 420, name: 'Korpus północny (fikcja)', start: { gold: 300, wood: 300, food: 8 } },
+        { faction: 'moskwa', level: 'easy', team: 1, firstAttack: 600, name: 'Korpus wschodni (fikcja)', start: { gold: 300, wood: 300, food: 8 } }
+      ],
+      setup: [
+        { owner: 0, blds: [{ type: 'barracks', at: { base: 0, dx: 6, dy: -1 } }, { type: 'stable', at: { base: 0, dx: 7, dy: 3 } }, { type: 'farm', at: { base: 0, dx: -1, dy: -5 } }, { type: 'tower', at: { base: 0, dx: 10, dy: -2 } }, { type: 'tower', at: { base: 0, dx: 4, dy: -9 } }],
+          units: [{ u: 'worker', n: 3, at: { base: 0, dx: 3, dy: 3 } }, { u: 'infantry', n: 4, at: { base: 0, dx: 8, dy: -4 } }, { u: 'ranged', n: 2, at: { base: 0, dx: 8, dy: -4 } }, { u: 'cavalry', n: 2, at: { base: 0, dx: 8, dy: -4 } }] },
+        { owner: 1, blds: [{ type: 'barracks', at: { base: 1, dx: 6, dy: 1 } }], units: [{ u: 'infantry', n: 4, at: { base: 1, dx: 7, dy: 5 } }, { u: 'ranged', n: 2, at: { base: 1, dx: 7, dy: 5 } }] },
+        { owner: 2, blds: [{ type: 'barracks', at: { base: 2, dx: -6, dy: 3 } }, { type: 'tower', at: { base: 2, dx: -5, dy: 7 } }], units: [{ u: 'infantry', n: 3, at: { base: 2, dx: -5, dy: 9 } }, { u: 'ranged', n: 2, at: { base: 2, dx: -5, dy: 9 } }] },
+        { owner: 3, blds: [{ type: 'barracks', at: { base: 3, dx: -6, dy: -3 } }, { type: 'tower', at: { base: 3, dx: -5, dy: -7 } }], units: [{ u: 'infantry', n: 3, at: { base: 3, dx: -5, dy: -9 } }, { u: 'ranged', n: 2, at: { base: 3, dx: -5, dy: -9 } }] }
+      ],
+      objectives: [
+        { kind: 'destroy', owner: 2, text: 'Rozbij korpus północny' },
+        { kind: 'destroy', owner: 3, text: 'Rozbij korpus wschodni' }
+      ],
+      winText: 'Ostatnia chorągiew zatknięta na Dzikich Polach. Kampania KRESY W OGNIU ukończona!'
     }
   ];
+  R.MISSIONS.forEach(function (m) { m.campaign = m.campaign || 'popiol'; });
+  R.CAMPAIGNS = [
+    { id: 'popiol', title: R.CAMPAIGN.title, intro: R.CAMPAIGN.intro },
+    { id: 'kresy', title: 'KRESY W OGNIU',
+      intro: 'Rok 1668. Rotmistrz Żegocki zostaje na wschodnim pograniczu. Pięć misji na nowych mapach: odbijanie jeńców, obrona przełęczy, poselstwo bez osady, wyścig po złoto i bitwa u boku sojusznika. Wszystkie wydarzenia i oddziały przeciwnika są fikcyjne.' }
+  ];
+  R.CAMPAIGNS.forEach(function (c) { c.missions = R.MISSIONS.filter(function (m) { return m.campaign === c.id; }).map(function (m) { return m.id; }); });
 })(RZ);

@@ -63,6 +63,65 @@
       }
     }
 
+    // Rzeka pozioma z brodami w podanych kolumnach (mapy misji).
+    if (def.riverH) {
+      var rows = [];
+      for (var ci3 = 0; ci3 < w; ci3++) {
+        var ry3 = Math.round(W(def.riverH.y, h) + 2.2 * Math.sin(ci3 * 0.27 + 1.3));
+        rows[ci3] = ry3;
+        for (var rj3 = ry3 - 1; rj3 <= ry3 + 1; rj3++) if (inb(ci3, rj3)) m.terrain[K(ci3, rj3)] = T.WATER;
+      }
+      (def.riverH.fords || []).forEach(function (fx) {
+        fx = W(fx, w);
+        for (var ii3 = fx - 2; ii3 <= fx + 2; ii3++) for (var jj3 = rows[R.clamp(ii3, 0, w - 1)] - 1; jj3 <= rows[R.clamp(ii3, 0, w - 1)] + 1; jj3++) if (inb(ii3, jj3)) m.terrain[K(ii3, jj3)] = T.DIRT;
+      });
+    }
+    // Jeziora: nieregularne plamy wody.
+    (def.lakes || []).forEach(function (lk) {
+      var lx = W(lk[0], w), ly = W(lk[1], h), lr = lk[2];
+      for (var j4 = Math.floor(ly - lr - 2); j4 <= Math.ceil(ly + lr + 2); j4++) for (var i4 = Math.floor(lx - lr - 2); i4 <= Math.ceil(lx + lr + 2); i4++) {
+        if (!inb(i4, j4)) continue;
+        var ang = Math.atan2(j4 + 0.5 - ly, i4 + 0.5 - lx), wob = 1 + 0.22 * Math.sin(ang * 3 + lr) + 0.12 * Math.sin(ang * 5 + lx);
+        if (Math.hypot(i4 + 0.5 - lx, (j4 + 0.5 - ly) * 1.15) <= lr * wob) m.terrain[K(i4, j4)] = T.WATER;
+      }
+    });
+    // Grzbiety skalne (linie łamane) i wzgórza (skupiska skał).
+    (def.walls || []).forEach(function (line) {
+      for (var sg = 0; sg + 1 < line.length; sg++) {
+        var ax2 = W(line[sg][0], w), ay2 = W(line[sg][1], h), bx2 = W(line[sg + 1][0], w), by2 = W(line[sg + 1][1], h);
+        var n2 = Math.ceil(Math.hypot(bx2 - ax2, by2 - ay2) * 3);
+        for (var st2 = 0; st2 <= n2; st2++) {
+          var px2 = ax2 + (bx2 - ax2) * st2 / n2, py2 = ay2 + (by2 - ay2) * st2 / n2, wd = 1.1 + 0.6 * rnd();
+          for (var oj2 = -2; oj2 <= 2; oj2++) for (var oi2 = -2; oi2 <= 2; oi2++) {
+            var qi2 = Math.floor(px2) + oi2, qj2 = Math.floor(py2) + oj2;
+            if (inb(qi2, qj2) && Math.hypot(qi2 + 0.5 - px2, qj2 + 0.5 - py2) <= wd && m.terrain[K(qi2, qj2)] !== T.WATER) m.terrain[K(qi2, qj2)] = T.ROCK;
+          }
+        }
+      }
+    });
+    (def.hills || []).forEach(function (hl) {
+      var hx = W(hl[0], w), hy = W(hl[1], h), hr = hl[2];
+      for (var j5 = Math.floor(hy - hr); j5 <= Math.ceil(hy + hr); j5++) for (var i5 = Math.floor(hx - hr); i5 <= Math.ceil(hx + hr); i5++) {
+        if (!inb(i5, j5) || m.terrain[K(i5, j5)] === T.WATER) continue;
+        var d5 = Math.hypot(i5 + 0.5 - hx, j5 + 0.5 - hy) / hr;
+        if (d5 <= 1 && rnd() < 1.15 - d5 * 0.75) m.terrain[K(i5, j5)] = T.ROCK;
+      }
+    });
+    // Przełęcze: przejścia przez grzbiety i wzgórza (bez skał i drzew).
+    (def.passes || []).forEach(function (ps) {
+      var px3 = W(ps[0], w), py3 = W(ps[1], h);
+      for (var j6 = Math.floor(py3 - ps[2]); j6 <= Math.ceil(py3 + ps[2]); j6++) for (var i6 = Math.floor(px3 - ps[2]); i6 <= Math.ceil(px3 + ps[2]); i6++) {
+        if (inb(i6, j6) && Math.hypot(i6 + 0.5 - px3, j6 + 0.5 - py3) <= ps[2] && m.terrain[K(i6, j6)] === T.ROCK) m.terrain[K(i6, j6)] = T.DIRT;
+      }
+      reserve(px3, py3, ps[2] + 1);
+    });
+    // Bazy nie mogą stać na wodzie ani skałach.
+    hubs.forEach(function (c) {
+      for (var j7 = Math.floor(c.y - 5); j7 <= Math.ceil(c.y + 5); j7++) for (var i7 = Math.floor(c.x - 5); i7 <= Math.ceil(c.x + 5); i7++) {
+        if (inb(i7, j7) && Math.hypot(i7 + 0.5 - c.x, j7 + 0.5 - c.y) <= 5 && (def.lakes || def.walls || def.hills || def.riverH) && m.terrain[K(i7, j7)] !== T.GRASS) m.terrain[K(i7, j7)] = T.GRASS;
+      }
+    });
+
     // Trakty (mapy misji): pas ubitej ziemi wolny od drzew; przez rzekę tworzy bród.
     (def.road || []).forEach(function (line) {
       for (var sgi = 0; sgi + 1 < line.length; sgi++) {
@@ -101,7 +160,7 @@
       reserve(x + 1, y + 1, 2.6);
     }
     hubs.forEach(function (c, idx) {
-      if (idx < 2) setMine(idx === 0 ? Math.round(c.x + 7) : Math.round(c.x - 9), idx === 0 ? Math.round(c.y - 5) : Math.round(c.y + 5));
+      if (idx === 0 || (idx === 1 && c.x > w / 2)) setMine(idx === 0 ? Math.round(c.x + 7) : Math.round(c.x - 9), idx === 0 ? Math.round(c.y - 5) : Math.round(c.y + 5));
       else setMine(Math.round(c.x + (c.x < w / 2 ? 7 : -9)), Math.round(c.y + (c.y < h / 2 ? 5 : -7)));
     });
     for (var t = 0, placed = 0; placed < def.mines && t < 3000; t++) {

@@ -9,17 +9,15 @@ Kolejność według wartości dla gracza. Zaznaczone ukończone zadania są w PR
 - [ ] Sprawdzenie w Firefox i Safari.
 
 ## Średni priorytet
-- [ ] Misje 2–8 kampanii (dane w `data.js` są, brakuje warunków zwycięstwa i tekstów odpraw).
 - [ ] Pozostałe 3 mapy z listy projektu (obecnie 3 mapy).
 - [ ] Pełna rozpiska jednostek i technologii z projektu (obecnie uproszczona, patrz FACTIONS.md).
 - [ ] Zapis i wczytanie gry.
 - [ ] Mgła wojny dla AI (obecnie AI widzi całą mapę).
 - [ ] Kościół i zamek jako budynki gracza: dziś stoją tylko w krajobrazie za granicą mapy. Jako budynki wymagają kosztu, roli i zmian w AI.
-- [ ] Sprawdzić trudność misji 2–8 na graczach (dziś ustawiona na podstawie bota).
+- [ ] Sprawdzić trudność misji 2–13 na graczach (dziś ustawiona na podstawie bota).
 - [ ] Rozsuwanie jednostek także w ruchu (dziś tylko bezczynnych).
 - [ ] Wypalanie sprite'ów w Web Workerze, żeby start rozgrywki nie blokował strony na 2–3 s.
 - [ ] Animacje bezczynności (oddech, rozglądanie się) i osobna animacja śmierci budynków (gruzy).
-- [ ] Rozsuwanie jednostek, żeby się nie nakładały.
 
 ## Niski priorytet
 - [ ] Dźwięk i muzyka.

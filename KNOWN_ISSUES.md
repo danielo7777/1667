@@ -34,7 +34,9 @@ Zależy od punktu 1.
 
 ## Ograniczenia gry
 
-- **Kampania**: wszystkie 8 misji jest grywalnych, ale ich trudność ustawiono na podstawie gier bota, a nie ludzi. Misja 8 jest wyraźnie najtrudniejsza. Kolejność nie jest wymuszana: każdą misję można zagrać od razu.
+- **Kampanie**: wszystkie 13 misji jest grywalnych, ale ich trudność ustawiono na podstawie gier bota, a nie ludzi. Misja 8 jest wyraźnie najtrudniejsza. Kolejność nie jest wymuszana: każdą misję można zagrać od razu.
+- **Misja 11 (Poselstwo)** jest krótka (bot kończy ją w ok. 1 min). Jest wymagająca tylko wtedy, gdy gracz wyśle posła przodem, bez eskorty.
+- **Misja 9 (Jasyr)**: jeńcy uwolnieni podczas walki przy obozie mogą zginąć od pocisków, zanim się wycofają. Najpierw trzeba rozbić straż i wieżę.
 - **Wozy kupieckie** jadą najkrótszą drogą, nie zawsze środkiem traktu.
 - **Postęp kampanii** zapisuje się w pamięci przeglądarki; w trybie prywatnym lub po wyczyszczeniu danych znaczniki ukończenia znikają.
 - **Mapy**: 3 zamiast 6 z planu.

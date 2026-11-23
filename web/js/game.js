@@ -170,7 +170,7 @@
       var F = R.FACTIONS[pc.faction];
       if (pc.human && G.me < 0) G.me = i;
       return {
-        idx: i, faction: pc.faction, name: pc.name || F.name, color: F.color, trim: F.trim,
+        idx: i, faction: pc.faction, name: pc.name || F.name, color: pc.color || F.color, trim: pc.trim || F.trim, neutral: !!pc.neutral,
         human: !!pc.human, level: pc.level || 'normal', hadBase: pc.base !== false, team: pc.team === undefined ? i : pc.team,
         res: Object.assign({}, pc.start || cfg.start || R.START_RES), upgrades: {},
         stats: { killed: 0, lost: 0, trained: 0, army: 0, built: 0, gathered: { gold: 0, wood: 0 } },
@@ -191,7 +191,7 @@
       }
     });
     // Wrogość: różne drużyny (domyślnie każdy gracz jest osobną drużyną).
-    function hostile(a, b) { return a >= 0 && b >= 0 && a !== b && G.players[a] && G.players[b] && G.players[a].team !== G.players[b].team; }
+    function hostile(a, b) { var A = G.players[a], B = G.players[b]; return a >= 0 && b >= 0 && a !== b && !!A && !!B && !A.neutral && !B.neutral && A.team !== B.team; }
     G.hostile = hostile;
 
 
@@ -530,7 +530,7 @@
     function setupScenario(def) {
       var S = G.scenario;
       S.waves = (def.waves || []).map(function () { return { spawned: false, at: -1 }; });
-      S.done = {}; S.hold = {}; S.raidSpawned = false; S.convoy = null; S.msgs = {};
+      S.done = {}; S.hold = {}; S.raidSpawned = false; S.convoy = null; S.msgs = {}; S.rescued = 0;
       (def.setup || []).forEach(function (st) {
         var owner = st.owner, P = G.players[owner];
         if (!P) return;
@@ -539,6 +539,7 @@
           clearArea(tx, ty, sz);
           var e = createBuilding(owner, b.type, tx, ty, b.done !== false);
           if (b.hp) e.hp = Math.round(e.maxHp * b.hp);
+          if (b.tag) e.tag = b.tag;
           if (b.type === 'hall') P.hadBase = P.hadBase || !!st.base;
         });
         (st.units || []).forEach(function (g) {
@@ -645,7 +646,7 @@
           break;
         }
         case 'destroy': {
-          var bl = G.bldsOf(o.owner).filter(function (b) { return !o.type || b.type === o.type; });
+          var bl = G.bldsOf(o.owner).filter(function (b) { return (!o.type || b.type === o.type) && (!o.tag || b.tag === o.tag); });
           r.done = bl.length === 0;
           if (bl.length) { r.at = r.at || { x: bl[0].x, y: bl[0].y }; if (bl.length > 1) r.text += ' (zostało ' + bl.length + ')'; }
           break;
@@ -665,6 +666,24 @@
           S.hold[o.id] = ht;
           r.done = ht >= o.t;
           r.text += ' (' + Math.floor(Math.min(ht, o.t)) + '/' + o.t + ' s' + (foe ? ', wróg na miejscu' : (mineN ? '' : ', brak twoich wojsk')) + ')';
+          break;
+        }
+        case 'rescue':
+          r.done = S.rescued >= o.need;
+          r.text += ' (' + Math.min(S.rescued, o.need) + '/' + o.need + ')';
+          if (!r.done) G.ents.forEach(function (e) {
+            if (r.at || e.kind !== 'unit' || e.dead || e.tag !== (o.tag || 'captive') || !G.players[e.owner].neutral) return;
+            r.at = { x: e.x, y: e.y };
+          });
+          break;
+        case 'reach': {
+          var dst = spot(o.at), rad = o.r || 3, inside = 0, tags = o.tags || [o.tag];
+          G.ents.forEach(function (e) {
+            if (e.kind === 'unit' && !e.dead && e.owner === me && tags.indexOf(e.tag) >= 0 && Math.hypot(e.x - dst.x, e.y - dst.y) <= rad) inside++;
+          });
+          r.done = inside >= (o.n || 1);
+          if ((o.n || 1) > 1) r.text += ' (' + Math.min(inside, o.n) + '/' + o.n + ')';
+          r.at = dst;
           break;
         }
         case 'escort': {
@@ -697,6 +716,29 @@
       });
       cv.lost = c.n - cv.arrived - list.filter(function (u) { return !u.dead; }).length;
     }
+    // Jeńcy (jednostki stronnictwa neutralnego z tagiem) przechodzą do gracza, gdy dotrze do nich
+    // jego oddział, a w pobliżu nie ma już strażników.
+    function updateRescue(S, me) {
+      var tag = S.def.rescue.tag || 'captive', freed = 0;
+      G.ents.forEach(function (e) {
+        if (e.kind !== 'unit' || e.dead || e.tag !== tag || !G.players[e.owner].neutral) return;
+        var mineNear = false, guard = false;
+        G.ents.forEach(function (o) {
+          if (o.dead) return;
+          var d = Math.hypot(o.x - e.x, o.y - e.y);
+          if (o.kind === 'unit' && o.owner === me && d <= 2.6) mineNear = true;
+          else if (o.kind === 'unit' && hostile(o.owner, me) && d <= 4) guard = true;
+          else if (o.kind === 'bld' && o.def.attack && hostile(o.owner, me) && d <= o.def.attack.range + 2) guard = true;
+        });
+        if (mineNear && !guard) { e.owner = me; e.tag = S.def.rescue.as || 'rescued'; e.order = { type: 'idle' }; e.path = null; S.rescued++; freed++; }
+      });
+      if (freed) say('Uwolniono jeńców: ' + S.rescued + '.');
+    }
+    function tagCount(tags) {
+      var n = 0;
+      G.ents.forEach(function (e) { if (e.kind === 'unit' && !e.dead && tags.indexOf(e.tag) >= 0) n++; });
+      return n;
+    }
     function checkMission(dt) {
       var S = G.scenario, def = S.def, me = def.player === undefined ? 0 : def.player, P = G.players[me];
       if (G.over) return;
@@ -705,6 +747,13 @@
       // fale: o czasie albo po wykonaniu wskazanego celu
       (def.waves || []).forEach(function (w, i) {
         if (S.waves[i].spawned) return;
+        if (w.unless !== undefined && S.done[w.unless] !== undefined) { S.waves[i].spawned = true; S.waves[i].skipped = true; return; }
+        if (w.near) {
+          var c0 = spot(w.near.at), hit2 = false;
+          G.ents.forEach(function (e) { if (!hit2 && e.kind === 'unit' && !e.dead && e.owner === me && (!w.near.tag || e.tag === w.near.tag) && Math.hypot(e.x - c0.x, e.y - c0.y) <= (w.near.r || 5)) hit2 = true; });
+          if (hit2) spawnWave(i);
+          return;
+        }
         if (w.convoyX !== undefined) {
           var lead = convoyUnits().reduce(function (b, u) { return Math.max(b, u.x); }, -1);
           if (lead >= w.convoyX) spawnWave(i);
@@ -713,6 +762,7 @@
         } else if (G.t >= w.at) spawnWave(i);
       });
       if (S.convoy) updateConvoy(S);
+      if (def.rescue) updateRescue(S, me);
       // wrogowie z fal bez rozkazu ruszają na cel
       var myBlds = G.bldsOf(me);
       var idleBy = {};
@@ -735,12 +785,21 @@
         r.id = id; r.optional = !!o.optional;
         obj.push(r);
       });
+      if (def.limit) {
+        var left = Math.max(0, Math.ceil(def.limit - G.t));
+        obj.push({ id: 'limit', done: false, info: true, at: null,
+          text: 'Czas na wykonanie: ' + Math.floor(left / 60) + ':' + ('0' + (left % 60)).slice(-2) });
+      }
       S.obj = obj;
       var pending = def.objectives.some(function (o) { return !o.optional && S.done[o.id] === undefined; });
       if (!pending) {
         G.over = { win: true, reason: def.winText || 'Misja wykonana.', t: G.t };
       } else if (!myBlds.length && !def.noBaseOk) {
         G.over = { win: false, reason: 'Stracono wszystkie budynki.', t: G.t };
+      } else if (def.noBaseOk && !myBlds.length && !G.unitsOf(me).length) {
+        G.over = { win: false, reason: 'Oddział został rozbity.', t: G.t };
+      } else if ((def.protect || []).some(function (pr) { return (pr.until === undefined || S.done[pr.until] === undefined) && tagCount(pr.tags) < pr.min; })) {
+        G.over = { win: false, reason: def.protect.find(function (pr) { return (pr.until === undefined || S.done[pr.until] === undefined) && tagCount(pr.tags) < pr.min; }).text, t: G.t };
       } else if (S.convoy && def.convoy && S.convoy.n - S.convoy.lost < (def.convoy.need || 1)) {
         G.over = { win: false, reason: 'Konwój został rozbity.', t: G.t };
       } else if (def.limit && G.t >= def.limit) {

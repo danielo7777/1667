@@ -75,7 +75,10 @@ test('każda mapa i misja ma poprawne identyfikatory', () => {
   const ids = new Set(R.MAPS.map((m) => m.id));
   eq(ids.size, R.MAPS.length, 'unikalne id map');
   assert(R.MISSIONS[0].ready && R.MAP_BY_ID[R.MISSIONS[0].map], 'misja 1 działa na istniejącej mapie');
-  eq(R.MISSIONS.length, 8, 'osiem misji kampanii');
+  eq(R.CAMPAIGNS.length, 2, 'dwie kampanie');
+  eq(R.CAMPAIGNS[0].missions.length, 8, 'osiem misji pierwszej kampanii');
+  eq(R.CAMPAIGNS[1].missions.length, 5, 'pięć misji drugiej kampanii');
+  eq(new Set(R.MISSIONS.map((m) => m.id)).size, R.MISSIONS.length, 'unikalne id misji');
 });
 test('pliki danych zapisane w UTF-8 zawierają polskie znaki', () => {
   const txt = fs.readFileSync(path.join(ROOT, 'web', 'js', 'data.js'), 'utf8');
@@ -312,6 +315,34 @@ test('wozy kupieckie nie słuchają rozkazów, a konwój dojeżdża traktem', ()
   assert(G.scenario.convoy.arrived >= 2 && G.scenario.convoy.lost === 0, 'dojechały wozy: ' + JSON.stringify(G.scenario.convoy));
   assert(G.over && G.over.win, 'misja wygrana po dojeździe konwoju');
 });
+test('jeńcy: neutralni dla wszystkich, uwolnieni przechodzą do gracza dopiero bez straży i wież', () => {
+  const m = R.MISSIONS.find((x) => x.id === 9), G = missionGame(m);
+  assert(!G.hostile(1, 2) && !G.hostile(0, 2), 'neutralni nie są wrogami');
+  const cap = G.unitsOf(2).filter((u) => u.tag === 'captive');
+  eq(cap.length, 12, 'dwunastu jeńców');
+  const c0 = cap[0], sol = G.spawn(0, 'rz.infantry', c0.x + 1, c0.y);
+  run(G, 1);
+  eq(c0.owner, 2, 'strażnicy obok: jeniec zostaje');
+  G.ents.forEach((e) => { if ((e.owner === 1) && !e.dead && Math.hypot(e.x - c0.x, e.y - c0.y) < 12) G.applyDamage(e, 99999, sol); });
+  run(G, 1);
+  eq(c0.owner, 0, 'po rozbiciu straży jeniec przechodzi do gracza');
+  eq(c0.tag, 'rescued', 'oznaczony jako uwolniony');
+});
+test('poseł: jego śmierć kończy misję porażką', () => {
+  const m = R.MISSIONS.find((x) => x.id === 11), G = missionGame(m);
+  const env = G.unitsOf(0).find((u) => u.tag === 'envoy');
+  assert(env && env.def.name === 'Poseł królewski', 'poseł jest w oddziale');
+  G.applyDamage(env, 99999, G.unitsOf(1)[0]);
+  run(G, 0.2);
+  assert(G.over && !G.over.win && /Poseł/.test(G.over.reason), 'porażka: ' + JSON.stringify(G.over));
+});
+test('napady pomijane po wykonaniu celu (kryjówki w misji 12)', () => {
+  const m = R.MISSIONS.find((x) => x.id === 12), G = missionGame(m);
+  G.bldsOf(1).filter((b) => b.tag === 'kryjowka').forEach((b) => G.applyDamage(b, 99999, G.unitsOf(0)[0]));
+  run(G, 300);
+  assert(G.scenario.waves.every((w) => w.skipped), 'wszystkie napady pominięte');
+  eq(G.unitsOf(1).filter((u) => u.wave !== undefined).length, 0, 'brak zbójców z napadów');
+});
 test('AI wraca do porzuconej budowy', () => {
   const G = mkGame({ players: [{ faction: 'rz', human: true }, { faction: 'kozacy', human: false, level: 'normal' }] });
   run(G, 90);
@@ -344,11 +375,19 @@ function missionBot(m, level, maxT) {
     botT = 3;
     const first = G.scenario.obj.find((o) => !o.done && !o.optional);
     const obj = first && first.at ? first : null, def = first && m.objectives.find((o) => o.id === first.id);
-    const army = G.unitsOf(0).filter((u) => u.def.role !== 'worker' && !u.def.scripted);
+    const army = G.unitsOf(0).filter((u) => u.def.role !== 'worker' && !u.def.scripted && u.tag !== 'envoy');
     if (def && def.kind === 'units') G.bldsOf(0).forEach((b) => { if (b.complete && b.queue.length < 2) G.trainUnit(b, def.slot || def.role); });
     const hall = G.bldsOf(0).find((b) => b.type === 'hall'), threat = hall && G.nearestEnemyUnit(0, hall.x, hall.y, 13);
     const go = army.filter((u) => u.order.type !== 'attack');
-    const pursue = !threat && obj && army.length >= (def && def.kind === 'escort' ? 1 : 14);
+    const light = def && ['escort', 'rescue', 'reach'].indexOf(def.kind) >= 0;
+    const pursue = !threat && obj && army.length >= (light ? 1 : 14);
+    // jednostki z tagiem (uwolnieni jeńcy, poseł) idą do celu; poseł trzyma się kilka pól za eskortą
+    if (def && def.kind === 'reach') {
+      const tagged = G.unitsOf(0).filter((u) => def.tags.indexOf(u.tag) >= 0), fighters = army.filter((u) => def.tags.indexOf(u.tag) < 0);
+      const cx = fighters.reduce((a, u) => a + u.x, 0) / (fighters.length || 1), cy = fighters.reduce((a, u) => a + u.y, 0) / (fighters.length || 1);
+      const nearDest = !fighters.length || Math.hypot(cx - obj.at.x, cy - obj.at.y) < 6 || def.tags[0] !== 'envoy', dl = Math.hypot(obj.at.x - cx, obj.at.y - cy) || 1;
+      if (tagged.length) G.cmd.move(tagged, nearDest ? obj.at.x : cx - (obj.at.x - cx) / dl * 6, nearDest ? obj.at.y : cy - (obj.at.y - cy) / dl * 6, false);
+    }
     opts.army = !pursue && !(def && def.kind === 'units');
     if (pursue && go.length) {
       G.cmd.move(go, obj.at.x, obj.at.y, true);
@@ -361,7 +400,7 @@ function missionBot(m, level, maxT) {
   }
   return G;
 }
-for (const [id, level] of [[2, 'normal'], [3, 'normal'], [4, 'normal'], [5, 'normal'], [6, 'normal'], [7, 'normal'], [8, 'normal']]) {
+for (const [id, level] of [[2, 'normal'], [3, 'normal'], [4, 'normal'], [5, 'normal'], [6, 'normal'], [7, 'normal'], [8, 'normal'], [9, 'normal'], [10, 'normal'], [11, 'normal'], [12, 'normal'], [13, 'normal']]) {
   test('misja ' + id + ' wygrywalna przez bota (' + level + ')', () => {
     const m = R.MISSIONS.find((x) => x.id === id), G = missionBot(m, level, 1800);
     assert(G.over && G.over.win, 'misja ' + id + ': ' + JSON.stringify(G.over) + ' t=' + G.t.toFixed(0) + ' cele=' + G.scenario.obj.map((o) => (o.done ? '+' : '-') + o.text).join(' | '));

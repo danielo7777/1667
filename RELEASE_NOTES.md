@@ -1,3 +1,23 @@
+# Wydanie 0.6.0-web (druga kampania: KRESY W OGNIU)
+
+## Nowe misje i mapy
+- **Druga kampania, 5 misji (9–13)**, każda z inną mechaniką: Jasyr (uwalnianie jeńców), Przełęcz Wilcza (obrona dwóch przejść przed 8 falami), Poselstwo (eskorta posła bez bazy), Złote Wzgórza (5000 złota w 12 minut), Ostatnia chorągiew (bitwa z Kozakami jako sojusznikiem AI). Opis w CAMPAIGN.md.
+- **5 nowych map**: pojezierze, przełęcz w grzbiecie skalnym, rozstaje nad rzeką z dwoma brodami, złote wzgórza, Dzikie Pola z czterema bazami. Generator obsługuje jeziora, grzbiety z przełęczami, wzgórza, rzekę poziomą z brodami i trakty.
+- **Nowa jednostka**: Poseł królewski (karmazynowy kontusz, biały koń).
+- **Silnik scenariuszy**: neutralne stronnictwa, uwalnianie jeńców, cel „doprowadź jednostki do miejsca”, ochrona jednostek (z wygaśnięciem po celu), fale wyzwalane zbliżeniem lub pomijane po wykonaniu celu, misje bez bazy, limit czasu widoczny w panelu celów.
+- **Menu**: lista misji podzielona na dwie kampanie z licznikiem ukończonych.
+
+## Poprawione błędy
+- W misji bez budynków pasek pokazywał „Ludność 21/0”. Teraz pokazuje samą liczebność oddziału.
+
+## Jakość
+- 46 testów logiki w Node: zaliczone, w tym wygrana bota we wszystkich 13 misjach i nowe testy jeńców, posła i pomijania napadów.
+- 52 sprawdzenia E2E w headless Chrome: zaliczone, bez błędów JS.
+- Mapy potyczek i misje 1–8 są bez zmian.
+
+## Czego w tym wydaniu nie ma
+- Ręcznego przejścia nowych misji przez człowieka: trudność ustawiono na podstawie gier bota.
+
 # Wydanie 0.5.0-web (cała kampania i poprawki błędów)
 
 ## Nowe misje

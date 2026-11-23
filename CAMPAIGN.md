@@ -1,4 +1,8 @@
-# Kampania: POPIÓŁ I KORONA
+# Kampanie
+
+Gra ma dwie kampanie: **POPIÓŁ I KORONA** (8 misji) i **KRESY W OGNIU** (5 misji). Wszystkie 13 misji jest grywalnych.
+
+# Kampania 1: POPIÓŁ I KORONA
 
 Kampania ma 8 misji i **wszystkie są grywalne**. Każdą można zagrać od razu, bez odblokowywania. Ukończone misje są oznaczone na liście (zapis w przeglądarce), a po zwycięstwie przycisk „Następna misja” prowadzi do odprawy kolejnej.
 
@@ -49,3 +53,32 @@ Testy logiki (`tests/run_tests.js`) uruchamiają każdą misję z botem po stron
 | Straty bota | 0 | 0 | 7 | 22 | 23 | 15 | 35 | 90 |
 
 Bot gra prosto (nie wycofuje rannych, nie omija wież), więc to dowód, że misje są wygrywalne, a nie miara trudności dla człowieka. Ręcznie od początku do końca żadnej misji nie przechodzono.
+
+# Kampania 2: KRESY W OGNIU
+
+Rok 1668, ziemie na wschód od Bugu. Pięć misji na pięciu nowych mapach. Każda misja wprowadza inną mechanikę. Wszyscy przeciwnicy są zmyśleni (dopisek „fikcja”).
+
+| Nr | Nazwa | Mapa | Mechanika | Cele | Porażka |
+|---|---|---|---|---|---|
+| 9 | Jasyr | Pojezierze 60×44 (5 jezior) | uwalnianie jeńców | uwolnić 10 z 12 jeńców z trzech obozów, doprowadzić ich do osady, odeprzeć pościg | mniej niż 10 jeńców żywych, zanim dotrą do osady |
+| 10 | Przełęcz Wilcza | Przełęcz 60×44 (grzbiet skalny z dwoma przejściami) | obrona przejść | (zalecane) 3 wieże przy przełęczach, wytrwać 10 min, rozbić 8 fal | utrata budynków |
+| 11 | Poselstwo | Rozstaje 64×44 (rzeka z dwoma brodami) | eskorta bez bazy | doprowadzić posła królewskiego do zamku po drugiej stronie rzeki | śmierć posła albo rozbicie oddziału |
+| 12 | Złote Wzgórza | Góry 60×46 (wzgórza, 9 złóż) | wyścig z czasem | zebrać 5000 złota w 12 min; (zalecane) zniszczyć 2 kryjówki, co kończy napady | upływ czasu, utrata budynków |
+| 13 | Ostatnia chorągiew | Dzikie Pola 72×52 (4 bazy) | bitwa z sojusznikiem AI | z Kozakami (AI sojusznicze) pokonać korpus północny i wschodni | utrata budynków |
+
+### Nowe mechaniki
+- **Jeńcy (misja 9)**: neutralne stronnictwo, którego nikt nie atakuje. Jeniec przechodzi pod twoją komendę, gdy dotrze do niego twój żołnierz, a w promieniu 4 pól nie ma wrogiego żołnierza ani w zasięgu wrogiej wieży. Uwolnieni chłopi mogą też pracować.
+- **Poseł (misja 11)**: nowa jednostka „Poseł królewski” (karmazynowy kontusz, biały koń). Misja nie ma bazy, więc nie ma ekonomii ani szkolenia. Pościg konny rusza, gdy poseł zbliży się do brodu.
+- **Limit czasu (misja 12)**: panel celów pokazuje odliczanie. Napady zbójców ustają po zniszczeniu kryjówek.
+- **Sojusznik (misja 13)**: Kozacy grają własnym AI w twojej drużynie. Korpus północny atakuje po 7 min, wschodni (słabszy) po 10 min.
+- **Mapy**: generator obsługuje teraz jeziora, grzbiety skalne z przełęczami, wzgórza, rzekę poziomą z brodami, trakty i cztery bazy w narożnikach.
+
+### Wygrywalność
+Ten sam bot co w kampanii 1. W misjach z posłem i jeńcami prowadzi też te jednostki: uwolnionych odprowadza do osady, a posła trzyma kilka pól za eskortą. Wszystkie misje wygrywa na poziomie normalnym:
+
+| Misja | 9 | 10 | 11 | 12 | 13 |
+|---|---|---|---|---|---|
+| Czas zwycięstwa | 3:45 | 10:16 | 1:01 | 7:59 | 6:25 |
+| Straty bota | 10 | 24 | 12 | 11 | 25 |
+
+Misja 11 jest krótka, bo to przejście przez mapę z gotowym oddziałem. Trudność polega na tym, żeby poseł przeżył. Ręcznie żadnej z tych misji nie przechodzono.

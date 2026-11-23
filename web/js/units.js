@@ -268,6 +268,7 @@
   // ---------- wygląd jednostek ----------
   function spec(d, T) {
     var f = d.faction, r = d.role, c = T.c, t = T.t, U;
+    if (d.id === 'envoy') return { coat: '#5a1424', long: true, sleeve: '#5a1424', sash: GOLD, pants: '#3e3a36', boots: '#b8902c', hat: 'cavalier', hatCol: '#1e1a16', weapon: 'sword', mustache: '#d8d2c4', pelt: true };
     if (r === 'worker') {
       U = { coat: LINEN, sleeve: LINEN, pants: '#7b6a50', weapon: 'axe', sash: c };
       if (f === 'rz') { U.hat = 'straw'; U.coat = c; U.sleeve = LINEN; U.mustache = '#4a3524'; }
@@ -306,6 +307,7 @@
   function horseSpec(d, T) {
     var f = d.faction;
     if (d.wings) return { coat: '#5a3a22', mane: '#1f1610', cloth: T.c, trim: T.t };
+    if (d.id === 'envoy') return { coat: '#e8e2d6', mane: '#bdb5a6', cloth: B.hex('#5a1424'), trim: B.hex('#dcb040') };
     if (f === 'rz') return { coat: '#6e4627', mane: '#2a1b10', cloth: T.c, trim: T.t };
     if (f === 'kozacy') return { coat: '#a39c90', mane: '#4a4640' };
     if (f === 'szwedzi') return { coat: '#4a2e1c', mane: '#1a120c', cloth: T.c, trim: T.t };

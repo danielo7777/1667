@@ -327,7 +327,7 @@ async function run(c) {
   check('mission 1 has a Graj button', await c.eval(`!!document.querySelector('[data-act="start-mission"][data-arg="1"]')`));
   await clickSel(c, '[data-act="start-mission"][data-arg="1"]');
   check('mission briefing shown', await waitFor(c, `!document.getElementById('screen-brief').classList.contains('hidden') && document.getElementById('brief-title').textContent.length > 0`));
-  check('all eight missions are playable', await c.eval(`RZ.MISSIONS.every((m) => m.ready) && document.querySelectorAll('[data-act="start-mission"]').length === 8`));
+  check('all thirteen missions in two campaigns are playable', await c.eval(`RZ.MISSIONS.every((m) => m.ready) && document.querySelectorAll('[data-act="start-mission"]').length === 13 && /KRESY W OGNIU/.test(document.body.textContent)`));
   await clickSel(c, '#brief-go');
   check('mission 1 starts', await waitFor(c, `RZ.App.state().screen === 'game' && !!RZ.App.state().G.scenario && RZ.App.state().G.scenario.def.id === 1`));
   await sleep(400);
