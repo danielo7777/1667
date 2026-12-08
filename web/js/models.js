@@ -560,6 +560,14 @@
     }
   };
   // Kozacki tabor 2x2: wozy spięte w szaniec, hakownica, chorągiew.
+  // Twierdza: murowany zamek (mury, baszty, wieża bramna) z chorągwiami w barwach gracza.
+  BLD.fort = function (m, S, T) {
+    DEC.castle(m);
+    pole(m, -2.0, -2.0, 3.7, 4.5, 0.015, '#3a2616');
+    m.set(M.CLOTH, T.c); m.quad([-2.0, -2.0, 4.45], [-1.45, -2.0, 4.38], [-1.45, -2.0, 4.08], [-2.0, -2.0, 4.12]);
+    m.set(M.CLOTH, T.t); m.quad([-2.0, -1.99, 4.2], [-1.45, -1.99, 4.15], [-1.45, -1.99, 4.08], [-2.0, -1.99, 4.12]);
+    m.set(M.CLOTH, T.c); m.quad([-0.35, 2.43, 1.95], [0.35, 2.43, 1.95], [0.3, 2.43, 1.3], [-0.3, 2.43, 1.3]);
+  };
   BLD.tabor = function (m, S, T) {
     wagon(m, -0.05, 0.62, 0.0, 'shield', T);
     m.push().translate(0.62, -0.05, 0).rotZ(-Math.PI / 2); wagon(m, 0, 0, 0, 'shield', T); m.pop();

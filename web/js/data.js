@@ -129,7 +129,7 @@ var RZ = {};
 
   // Budynki. `requires` — typy, które muszą być ukończone u właściciela.
   R.BUILDINGS = {
-    hall:     { name: 'Ratusz', size: 4, hp: 1200, armor: 3, sight: 7, cost: {}, time: 60, supply: 6, drop: ['gold', 'wood', 'food'], requires: [] },
+    hall:     { name: 'Ratusz', size: 4, hp: 1200, armor: 3, sight: 7, cost: { wood: 350, gold: 200 }, time: 75, supply: 6, drop: ['gold', 'wood', 'food'], requires: [] },
     house:    { name: 'Chata', size: 2, hp: 420, armor: 1, sight: 3, cost: { wood: 60 }, time: 25, supply: 4, requires: ['hall'] },
     lumber:   { name: 'Tartak', size: 2, hp: 500, armor: 1, sight: 4, cost: { wood: 90 }, time: 35, drop: ['wood'], requires: ['hall'] },
     farm:     { name: 'Folwark', size: 2, hp: 520, armor: 1, sight: 4, cost: { wood: 100 }, time: 35, produce: { food: 4, every: 8 }, requires: ['hall'] },
@@ -138,9 +138,11 @@ var RZ = {};
     workshop: { name: 'Warsztat', size: 3, hp: 900, armor: 2, sight: 5, cost: { wood: 180, gold: 90 }, time: 60, requires: ['barracks'] },
     forge:    { name: 'Kuźnia', size: 3, hp: 800, armor: 2, sight: 5, cost: { wood: 150, gold: 100 }, time: 50, requires: ['barracks'] },
     tower:    { name: 'Wieża strażnicza', size: 2, hp: 500, armor: 2, sight: 7, cost: { wood: 80, gold: 40 }, time: 40, attack: { dmg: 8, range: 6, cd: 2 }, requires: ['barracks'] },
+    fort:     { name: 'Twierdza', size: 4, hp: 2400, armor: 5, sight: 9, cost: { wood: 400, gold: 350 }, time: 90, supply: 4, attack: { dmg: 14, range: 7, cd: 1.6 }, requires: ['forge'] },
     tabor:    { name: 'Kozacki tabor', size: 2, hp: 700, armor: 3, sight: 7, cost: { wood: 150, gold: 100 }, time: 50, attack: { dmg: 12, range: 6, cd: 1.6 }, requires: ['barracks'], only: 'kozacy' }
   };
-  R.BUILD_MENU = ['house', 'lumber', 'farm', 'barracks', 'stable', 'workshop', 'forge', 'tower', 'tabor'];
+  // Ratusz w menu to kolejna osada (punkt zbiórki surowców i ludność); Twierdza to umocnienie z działami.
+  R.BUILD_MENU = ['house', 'lumber', 'farm', 'barracks', 'stable', 'workshop', 'forge', 'tower', 'tabor', 'hall', 'fort'];
 
   // Technologie: badane w kuźni, działają od razu (bonusy liczone w symulacji).
   R.TECHS = {

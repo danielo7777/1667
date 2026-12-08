@@ -90,6 +90,7 @@ async function pos(c, sel) {
   return c.eval(`(() => {
     const el = Array.from(document.querySelectorAll(${JSON.stringify(sel)})).find(e => e.getClientRects().length > 0);
     if (!el) return null;
+    el.scrollIntoView({ block: 'center', inline: 'center' });
     const r = el.getBoundingClientRect();
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   })()`);
@@ -160,6 +161,8 @@ async function run(c) {
   await clickSel(c, '[data-act="go"][data-arg="setup"]');
   check('setup screen opens (real click)', await waitFor(c, `!document.getElementById('screen-setup').classList.contains('hidden')`));
 
+  check('setup lists 10 world types, 7 sizes and the classic maps', await c.eval(`document.querySelectorAll('[data-act="setup-tpl"]').length === 11 && document.querySelectorAll('[data-act="setup-size"]').length === 7 && document.querySelectorAll('[data-act="setup-map"]').length === 3`));
+  await clickSel(c, '[data-act="setup-map"][data-arg="mazowsze"]');
   await clickSel(c, '[data-act="start-skirmish"]');
   check('skirmish starts (screen=game)', await waitFor(c, `RZ.App.state().screen === 'game' && !!RZ.App.state().G`));
   check('HUD visible in game', await visible(c, 'hud'));
@@ -358,8 +361,65 @@ async function run(c) {
   await clickSel(c, '[data-act="scroll"][data-arg="820"]');
   check('scroll speed option applied', (await c.eval('RZ.App.state().S.scroll')) === 820);
 
-  // Smoke: frakcje i mapy (krótkie symulacje AI, bez błędów)
+  // ---------- Światy 0.7.0: mapa Epicka z generatora, sektory terenu, kamera, minimapa ----------
   await clickSel(c, '#screen-options [data-act="go"][data-arg="menu"]');
+  await clickSel(c, '[data-act="go"][data-arg="setup"]');
+  await clickSel(c, '[data-act="setup-tpl"][data-arg="wisla"]');
+  await clickSel(c, '[data-act="setup-size"][data-arg="epic"]');
+  await clickSel(c, '[data-act="setup-add"][data-arg="enemy"]');
+  await clickSel(c, '[data-act="setup-add"][data-arg="ally"]');
+  check('setup: 4 players in the table after adding an enemy and an ally', await c.eval(`document.querySelectorAll('table.players tr').length === 4`));
+  const tw0 = Date.now();
+  await clickSel(c, '[data-act="start-skirmish"]');
+  const wOk = await waitFor(c, `RZ.App.state().screen === 'game' && !!RZ.App.state().G && RZ.App.state().G.map.w > 200`, 60000);
+  const wl = Date.now() - tw0;
+  check('Epic world (x20) starts from the setup screen', wOk, 'loading ' + wl + ' ms');
+  const wi = await c.eval(`(() => { const G = RZ.App.state().G, m = G.map; let road = 0; for (let k = 0; k < m.road.length; k++) road += m.road[k];
+    return { w: m.w, h: m.h, players: G.players.length, starts: m.starts.length, chokes: m.chokes.length, road, props: m.props.length, mines: m.mines.length, trees: m.trees.length, pop: G.players[G.me].popLimit, teams: G.players.map(p => p.team) }; })()`);
+  check('world: 4 players with own bases, teams set', wi.players === 4 && wi.starts === 4 && wi.teams[0] === wi.teams[3] && wi.teams[1] !== wi.teams[0], JSON.stringify(wi));
+  check('world: rivers with crossings, trade roads, villages and ruins, gold', wi.chokes >= 3 && wi.road > 500 && wi.props >= 10 && wi.mines >= 40, JSON.stringify(wi));
+  check('world: population limit 200 applied', wi.pop === 200 && (await c.eval('RZ.App.state().G.supplyCap(RZ.App.state().G.me)')) <= 200);
+  check('fog of war hides a far enemy base at start', await c.eval(`(() => { const G = RZ.App.state().G; const en = G.players.find(p => G.hostile(G.me, p.idx)); const b = G.bldsOf(en.idx)[0]; return !G.visible(b) && G.map.fog[Math.floor(b.y) * G.map.w + Math.floor(b.x)] === 0; })()`));
+  // przelot kamery nad mapą: sektory malowane na żądanie, pamięć podręczna w limicie
+  const fly = await c.eval(`(async () => { const r = RZ.App.state().renderer, G = RZ.App.state().G, out = [];
+    for (let i = 0; i < 14; i++) { r.center(G.map.w * (((i * 7) % 13) + 0.5) / 13, G.map.h * (((i * 5) % 13) + 0.5) / 13); await new Promise((res) => setTimeout(res, 260)); out.push(r.stats()); }
+    return out; })()`);
+  const last = fly[fly.length - 1];
+  check('terrain sectors painted on demand while flying over the map', last.chunkPaints > 60 && fly.some((s) => s.chunksPaintedNow > 0 || s.chunksFallback > 0), JSON.stringify(last));
+  check('terrain cache stays within its limit (LRU eviction)', last.chunksEvicted > 0 && last.cacheMB <= last.cacheLimitMB + 1, 'cache ' + last.cacheMB + '/' + last.cacheLimitMB + ' MB, evicted ' + last.chunksEvicted);
+  check('average sector paint time below 60 ms', last.avgChunkMs < 60, last.avgChunkMs + ' ms');
+  // klawisz Home wraca do głównej siedziby
+  await c.eval('RZ.App.state().renderer.center(5, 5)');
+  await tapKey(c, 'Home', 'Home', 36);
+  await sleep(120);
+  const home = await c.eval(`(() => { const s = RZ.App.state(), h = s.G.bldsOf(s.G.me).find(b => b.type === 'hall'), f = s.renderer.focus(); return Math.hypot(f.x - h.x, f.y - h.y); })()`);
+  check('Home key centres the camera on the main hall', home < 0.5, 'distance ' + home.toFixed(2));
+  // dwukrotne naciśnięcie numeru grupy: kamera na oddział
+  await c.eval(`(() => { const s = RZ.App.state(); s.S.sel = s.G.unitsOf(s.G.me).map(u => u.id); })()`);
+  await tapKey(c, '1', 'Digit1', 49, 2);
+  await c.eval('RZ.App.state().renderer.center(5, 5)');
+  await tapKey(c, '1', 'Digit1', 49); await sleep(60); await tapKey(c, '1', 'Digit1', 49);
+  await sleep(100);
+  const grp = await c.eval(`(() => { const s = RZ.App.state(), us = s.S.sel.map(id => s.G.ents.get(id)), f = s.renderer.focus(); const cx = us.reduce((a, u) => a + u.x, 0) / us.length, cy = us.reduce((a, u) => a + u.y, 0) / us.length; return { d: Math.hypot(f.x - cx, f.y - cy), n: us.length }; })()`);
+  check('double-tapping a group number centres the camera on the group', grp.n >= 3 && grp.d < 0.5, JSON.stringify(grp));
+  // minimapa: klik przenosi kamerę w odpowiednie miejsce świata
+  const mm = await pos(c, '#minimap');
+  await click(c, mm.x - 100 + 200 * 0.25, mm.y - 70 + 140 * 0.75);
+  await sleep(120);
+  const mf = await c.eval(`(() => { const s = RZ.App.state(), f = s.renderer.focus(); return { fx: f.x / s.G.map.w, fy: f.y / s.G.map.h }; })()`);
+  check('minimap click jumps the camera to that part of the world', Math.abs(mf.fx - 0.25) < 0.06 && Math.abs(mf.fy - 0.75) < 0.06, JSON.stringify(mf));
+  // płynny zoom: cel ustawiony od razu, widok dochodzi do niego w kolejnych klatkach
+  const zc = await c.eval(`(async () => { const r = RZ.App.state().renderer; r.zoom(-600, 400, 300); const a = r.focus(); await new Promise((res) => setTimeout(res, 600)); const b = r.focus(); return { a: a.zoom, target: a.zoomTarget, b: b.zoom, min: b.zoomMin }; })()`);
+  check('smooth zoom reaches its target over a few frames', zc.a < zc.target && Math.abs(zc.b - zc.target) < 0.01 && zc.min <= 0.5, JSON.stringify(zc));
+  const fr0 = await c.eval('RZ.App.frames()'); await sleep(2000); const fr1 = await c.eval('RZ.App.frames()');
+  const wst = await c.eval('RZ.App.renderStats()');
+  check('Epic world renders frames continuously (software rendering in headless Chrome)', fr1 - fr0 >= 20, (fr1 - fr0) / 2 + ' fps, frame ' + wst.frameMs + ' ms, ' + wst.sprites + ' sprites');
+  await snap(c, '07_world_epic.png');
+  const wsim = await c.eval('(() => { const t0 = performance.now(); RZ.App.debugRun(240); return { ms: Math.round(performance.now() - t0), t: RZ.App.state().G.t }; })()');
+  check('Epic world with 3 AI players: 240 s simulated without errors', wsim.t >= 239, JSON.stringify(wsim));
+  await clickSel(c, '#topbar [data-act="to-menu"]');
+
+  // Smoke: frakcje i mapy (krótkie symulacje AI, bez błędów)
   const combos = [['kozacy', 'bug'], ['szwedzi', 'puszcza'], ['moskwa', 'mazowsze'], ['rz', 'bug']];
   for (const [fac, map] of combos) {
     await clickSel(c, '[data-act="go"][data-arg="setup"]');
@@ -374,6 +434,7 @@ async function run(c) {
 
   // AI (trudny): budowa i szkolenie w 400 s symulacji
   await clickSel(c, '[data-act="go"][data-arg="setup"]');
+  await clickSel(c, '[data-act="setup-map"][data-arg="mazowsze"]');
   await clickSel(c, '[data-act="setup-level"][data-arg="hard"]');
   await clickSel(c, '[data-act="start-skirmish"]');
   await waitFor(c, `RZ.App.state().screen === 'game'`);

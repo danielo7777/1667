@@ -357,10 +357,14 @@
         var cg = centerOf(rect);
         if (Math.abs(cg.x - u.pathGoal.x) + Math.abs(cg.y - u.pathGoal.y) > 1.5) u.pathT = 0;    // cel się przesunął
       }
+      // duże mapy: budżet węzłów A* na krok; ponad limit jednostka idzie dotychczasową drogą i liczy trasę za chwilę
+      if (LONG && (!u.path || u.pathT <= 0) && R.pathNodes - stepNodes0 > 45000 && u.pathTries < 6) { u.pathTries = (u.pathTries || 0) + 1; u.pathT = 0.1; followPath(u, dt); return 'moving'; }
       if (!u.path || u.pathT <= 0) {
+        u.pathTries = 0;
         var c = centerOf(rect), p = null, far = LONG && Math.abs(c.x - u.x) + Math.abs(c.y - u.y) > 24;
         var goalFn = function (i, j) { return passable(i, j) && gap(bodyAt(i + 0.5, j + 0.5), rect) <= thr; };
         if (far && still) p = fieldPath(u, rect, thr, goalFn);
+        if (p === 'wait') { u.pathT = 0.15; followPath(u, dt); return 'moving'; }
         if (!p) {
           if (LONG && !regionReachable(u, rect, thr)) p = null;
           else p = R.findPath(map, Math.floor(u.x), Math.floor(u.y), goalFn, c.x, c.y, LONG ? Math.min(map.w * map.h, 4000 + 80 * Math.round(Math.abs(c.x - u.x) + Math.abs(c.y - u.y))) : 4000);
@@ -375,28 +379,47 @@
       return 'moving';
     }
     // ---- pola odległości (duże mapy): wspólne dla jednostek idących do tego samego nieruchomego celu ----
-    var fields = new Map(), fieldBudget = 0, regions = null, regionsVer = -1;
+    var fields = new Map(), regions = null, regionsVer = -1, stepNodes0 = 0;
     function goalTiles(rect, thr) {
       var out = [], x0 = Math.max(0, Math.floor(rect.x0 - thr - 1)), x1 = Math.min(map.w - 1, Math.ceil(rect.x1 + thr + 1));
       var y0 = Math.max(0, Math.floor(rect.y0 - thr - 1)), y1 = Math.min(map.h - 1, Math.ceil(rect.y1 + thr + 1));
       for (var j = y0; j <= y1; j++) for (var i = x0; i <= x1; i++) if (passable(i, j) && gap(bodyAt(i + 0.5, j + 0.5), rect) <= thr) out.push(j * map.w + i);
       return out;
     }
+    // Pole do prostokąta celu (próg podejścia najwyżej 1,5: strzelcy i działa kończą podejście sami, gdy cel jest
+    // w zasięgu). Pole liczy się porcjami w kolejnych krokach; jednostka czeka na nie najwyżej ułamek sekundy.
     function fieldPath(u, rect, thr) {
-      var key = rect.x0.toFixed(2) + ',' + rect.y0.toFixed(2) + ',' + rect.x1.toFixed(2) + ',' + rect.y1.toFixed(2) + ',' + thr.toFixed(2), f = fields.get(key);
-      if (!f || (f.ver !== map.occVersion && G.t - f.t > 3)) {
-        if (fieldBudget <= 0) return null;
-        fieldBudget--;
-        var goals = goalTiles(rect, thr);
+      var t2 = Math.min(thr, 1.5), key = rect.x0.toFixed(2) + ',' + rect.y0.toFixed(2) + ',' + rect.x1.toFixed(2) + ',' + rect.y1.toFixed(2) + ',' + t2.toFixed(2), f = fields.get(key);
+      var c = centerOf(rect), needC = (Math.abs(c.x - u.x) + Math.abs(c.y - u.y)) * 1.35 + 30;
+      if (!f || (f.ver !== map.occVersion && G.t - f.t > 20) || (f.job.done() && f.job.maxCost < needC)) {
+        if (fieldQueue.length >= 4) return f && f.job.done() ? R.pathFromField(map, f.job.dist, Math.floor(u.x), Math.floor(u.y), 6000) : null;
+        var goals = goalTiles(rect, t2);
         if (!goals.length) return null;
-        f = { dist: R.distanceField(map, goals), ver: map.occVersion, t: G.t };
-        fields.set(key, f);
-        if (fields.size > 12) fields.delete(fields.keys().next().value);
+        var mc = Math.max(needC, f ? f.job.maxCost * 1.5 : 0);
+        if (f) { var qi = fieldQueue.indexOf(f); if (qi >= 0) fieldQueue.splice(qi, 1); }
+        f = { job: R.fieldJob(map, goals, mc >= map.w + map.h ? Infinity : mc), ver: map.occVersion, t: G.t };
+        fields.delete(key); fields.set(key, f); fieldQueue.push(f);
+        while (fields.size > 24) {
+          var oldKey = fields.keys().next().value, old = fields.get(oldKey), oi = fieldQueue.indexOf(old);
+          if (oi >= 0) fieldQueue.splice(oi, 1);
+          fields.delete(oldKey);
+        }
       }
       f.used = G.t;
-      var p = R.pathFromField(map, f.dist, Math.floor(u.x), Math.floor(u.y), 6000);
+      if (!f.job.done()) return 'wait';
+      var p = R.pathFromField(map, f.job.dist, Math.floor(u.x), Math.floor(u.y), 6000);
       if (!p || !p.length) return null;
       return p;
+    }
+    var fieldQueue = [];
+    function runFields() {
+      var budget = 9000;
+      while (fieldQueue.length && budget > 0) {
+        var f = fieldQueue[0], before = budget;
+        if (f.job.run(Math.min(budget, 9000))) fieldQueue.shift();
+        budget -= 9000;
+        if (before === budget) break;
+      }
     }
     function regionReachable(u, rect, thr) {
       if (regionsVer !== map.occVersion && (!regions || G.t - (regions.t || 0) > 2)) { regions = R.labelRegions(map, regions); regions.t = G.t; regionsVer = map.occVersion; }
@@ -945,8 +968,9 @@
     G.step = function (dt) {
       if (G.over) { updateFx(dt); return; }
       G.t += dt;
-      fieldBudget = 3;
       rebuildGrid();
+      if (fieldQueue.length) runFields();
+      stepNodes0 = R.pathNodes;
       var list = [];
       G.dyn.forEach(function (e) { list.push(e); });
       G.players.forEach(function (P) { if (P.ai) P.ai.update(dt); });
@@ -994,6 +1018,7 @@
 
     G.cmd.move = function (units, x, y, amove) {
       units = alive(units).filter(function (u) { return u.kind === 'unit'; });
+      if (LONG) { x = R.clamp(x, 0.5, map.w - 0.5); y = R.clamp(y, 0.5, map.h - 0.5); }
       var spots = spread(x, y, units.length);
       units.forEach(function (u, k) {
         var o = amove ? { type: 'amove', x: spots[k].x, y: spots[k].y } : { type: 'move', x: spots[k].x, y: spots[k].y };

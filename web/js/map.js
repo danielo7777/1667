@@ -308,6 +308,7 @@
     if (++PB.gen >= 4294967295) { PB.seen.fill(0); PB.done.fill(0); PB.gen = 1; }
     return PB;
   }
+  R.pathNodes = 0;                     // licznik rozwiniętych węzłów A* (budżet na krok w game.js)
   R.findPath = function (m, sx, sy, goal, hx, hy, maxNodes) {
     var w = m.w, h = m.h, N = w * h, occ = m.occ, ter = m.terrain, cost = m.cost;
     if (goal(sx, sy)) return [];
@@ -337,9 +338,10 @@
           out.push({ x: (c % w) + 0.5, y: Math.floor(c / w) + 0.5 });
           c = cameArr[c];
         }
+        R.pathNodes += expanded;
         return out.reverse();
       }
-      if (++expanded > maxNodes) return null;
+      if (++expanded > maxNodes) { R.pathNodes += expanded; return null; }
       for (var d = 0; d < 8; d++) {
         var ni = ci + DX[d], nj = cj + DY[d];
         if (ni < 0 || nj < 0 || ni >= w || nj >= h) continue;
@@ -354,6 +356,7 @@
         }
       }
     }
+    R.pathNodes += expanded;
     return null;
   };
 
@@ -379,6 +382,35 @@
       }
     }
     return dist;
+  };
+  // To samo pole liczone porcjami: job.run(n) rozwija najwyżej n węzłów i zwraca true, gdy pole jest gotowe.
+  // Dzięki temu długi marsz armii na mapie 50 000 pól nie zatrzymuje klatki.
+  R.fieldJob = function (m, goals, maxCost) {
+    var w = m.w, h = m.h, N = w * h, occ = m.occ, ter = m.terrain, cost = m.cost;
+    var dist = new Float32Array(N).fill(Infinity), heap = new Heap(), lim = maxCost || Infinity, done = false;
+    function pass(i, j) { if (i < 0 || j < 0 || i >= w || j >= h) return false; var k = j * w + i; return !BLOCKS[ter[k]] && occ[k] === 0; }
+    goals.forEach(function (k) { if (dist[k] !== 0) { dist[k] = 0; heap.push(0, k); } });
+    return {
+      dist: dist, maxCost: lim,
+      done: function () { return done; },
+      run: function (budget) {
+        while (heap.f.length && budget-- > 0) {
+          var dc = heap.f[0], cur = heap.pop();
+          if (dc > dist[cur]) continue;
+          if (dc > lim) { heap.f.length = 0; heap.v.length = 0; break; }
+          var ci = cur % w, cj = (cur - ci) / w;
+          for (var d = 0; d < 8; d++) {
+            var ni = ci + DX[d], nj = cj + DY[d];
+            if (!pass(ni, nj)) continue;
+            if (d >= 4 && (!pass(ci + DX[d], cj) || !pass(ci, cj + DY[d]))) continue;
+            var nk = nj * w + ni, nd = Math.fround(dc + (d < 4 ? 1 : SQ2) * (cost ? cost[cur] : 1));
+            if (nd < dist[nk]) { dist[nk] = nd; heap.push(nd, nk); }
+          }
+        }
+        if (!heap.f.length) done = true;
+        return done;
+      }
+    };
   };
   // Trasa z pola odległości: z kafelka (sx, sy) w dół spadku aż do celu. null, gdy start nie ma drogi.
   R.pathFromField = function (m, dist, sx, sy, maxLen) {

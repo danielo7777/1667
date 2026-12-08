@@ -16,6 +16,17 @@
     var F = R.FACTIONS[P.faction];
     var timer = 1.0 + G.rand() * 0.5;
     var attacking = false;
+    // ---- duże mapy (opts.big): stan zwiadu, ekspansji, patroli i natarć ----
+    var BIG = !!opts.big, think = 0;
+    var known = new Map();                 // id -> {x, y, owner, type}: budynki wroga, które ktoś z naszych widział
+    var explored = null, EC = 8, ECW = 0, ECH = 0;
+    var scout = null, scoutGoal = null, patrol = [], attack = null, nAttacks = 0, lastExpand = -999, towersAt = {};
+    var sizeF = Math.min(1.6, Math.max(1, Math.sqrt(G.map.w * G.map.h / (R.MAP_BASE_AREA || 2080)) / 2));
+    var firstBig = ({ easy: 900, normal: 660, hard: 480 }[level] || 660) * sizeF, saving = false;
+    if (BIG) {
+      ECW = Math.ceil(G.map.w / EC); ECH = Math.ceil(G.map.h / EC); explored = new Uint8Array(ECW * ECH);
+      timer += owner * 0.17;               // AI rozłożone w czasie, żeby nie myśleć w tej samej klatce
+    }
 
     function slotDef(slot) { return R.UNIT[P.faction + '.' + slot]; }
     function hasSlot(slot) { return !!slotDef(slot); }
@@ -27,9 +38,10 @@
       var cap = G.supplyCap(owner), used = G.supplyUsed(owner);
       var nW = workers.length, t = G.t;
       var want = null;
+      var maxHouse = BIG ? 45 : 12, maxFarm = BIG ? 9 : 4;
       if (nW >= 4 && countType(blds, 'lumber') < 1) want = 'lumber';
-      else if (cap - used <= 4 && countType(blds, 'house') < 12) want = 'house';
-      else if (countType(blds, 'farm') < Math.min(4, 1 + Math.floor(nW / 4)) && (P.res.food < 6 || countType(blds, 'farm') < 1)) want = 'farm';
+      else if (cap - used <= (BIG ? 6 : 4) && countType(blds, 'house') < maxHouse && (!P.popLimit || cap < P.popLimit)) want = 'house';
+      else if (countType(blds, 'farm') < Math.min(maxFarm, 1 + Math.floor(nW / 4)) && (P.res.food < (BIG ? 10 : 6) || countType(blds, 'farm') < 1)) want = 'farm';
       else if (nW >= 6 && countType(blds, 'barracks') < 1) want = 'barracks';
       else if (doneOf(blds, 'barracks') && countType(blds, 'stable') < 1 && t > 150 && hasSlot('cavalry')) want = 'stable';
       else if (doneOf(blds, 'barracks') && countType(blds, 'forge') < 1 && t > 200) want = 'forge';
@@ -37,7 +49,10 @@
       else if (doneOf(blds, 'barracks') && L.hardMode && countType(blds, 'barracks') < 2 && t > 240) want = 'barracks';
       else if (doneOf(blds, 'barracks') && F.eliteBuilding === 'tabor' && countType(blds, 'tabor') < 1 && t > 300) want = 'tabor';
       else if (doneOf(blds, 'barracks') && F.eliteBuilding !== 'tabor' && countType(blds, 'tower') < L.towers && t > 330) want = 'tower';
+      else if (BIG && doneOf(blds, 'barracks') && countType(blds, 'barracks') < (L.hardMode ? 4 : 3) && t > 420 && P.res.wood > 300) want = 'barracks';
+      else if (BIG && doneOf(blds, 'stable') && countType(blds, 'stable') < 2 && t > 600 && P.res.gold > 300) want = 'stable';
       if (!want) return;
+      if (saving && want !== 'house' && want !== 'farm') return;
       var hall = blds.find(function (b) { return b.type === 'hall'; });
       if (!hall) return;
       var spot = G.findSpot(want, hall.x, hall.y, 14);
@@ -88,6 +103,7 @@
     }
 
     function train(blds, army) {
+      if (saving && (P.res.wood < R.BUILDINGS.hall.cost.wood + 60 || P.res.gold < R.BUILDINGS.hall.cost.gold + 20)) return;
       var nRanged = army.filter(function (u) { return u.def.role === 'ranged'; }).length;
       var nInf = army.filter(function (u) { return u.def.role === 'infantry'; }).length;
       blds.forEach(function (b) {
@@ -144,18 +160,219 @@
       var workers = units.filter(function (u) { return u.def.role === 'worker'; });
       var army = units.filter(function (u) { return u.def.role !== 'worker' && !u.def.scripted && u.wave === undefined; });
 
-      if (workers.length < L.workers && hall.complete && hall.queue.length < 2) G.trainUnit(hall, 'worker');
+      var halls = blds.filter(function (b) { return b.type === 'hall' && b.complete; });
+      var wantW = BIG ? Math.round(L.workers * 1.6) + 7 * Math.max(0, halls.length - 1) : L.workers;
+      if (workers.length < wantW) {
+        var hq = BIG ? halls.filter(function (b) { return b.queue.length < 2; })[0] : (hall.complete && hall.queue.length < 2 ? hall : null);
+        if (hq) G.trainUnit(hq, 'worker');
+      }
       if (blds.filter(function (b) { return !b.complete; }).length < 2) planBuild(blds, workers);
       resumeBuilds(blds, workers);
       gatherIdle(workers);
       balanceGather(workers);
       research(blds);
       train(blds, army);
+      if (BIG) {
+        think++;
+        senseEnemies(blds, units);
+        saving = wantExpand(blds, halls);
+        expand(blds, workers, halls);
+        chokeTowers(blds, workers, hall);
+        if (hall.complete && opts.army !== false) bigCommand(blds, army, hall, halls);
+        return;
+      }
       if (hall.complete && opts.army !== false) command(blds, army, hall);
     }
 
+    // ===== duże mapy =====
+    function enemies() {
+      var out = [];
+      for (var i = 0; i < G.players.length; i++) if (G.hostile(owner, i) && G.players[i].hadBase && !G.players[i].defeated) out.push(i);
+      return out;
+    }
+    // Zwiad: komórki 8x8 kafelków odkryte przez nasze jednostki; budynki wroga zapamiętane, gdy ktoś je zobaczył.
+    function senseEnemies(blds, units) {
+      var mine = units.concat(blds), i;
+      mine.forEach(function (e) {
+        var r = (e.def.sight || 6) + 2, c0 = Math.max(0, Math.floor((e.x - r) / EC)), c1 = Math.min(ECW - 1, Math.floor((e.x + r) / EC));
+        var r0 = Math.max(0, Math.floor((e.y - r) / EC)), r1 = Math.min(ECH - 1, Math.floor((e.y + r) / EC));
+        for (var rr = r0; rr <= r1; rr++) for (var cc = c0; cc <= c1; cc++) explored[rr * ECW + cc] = 1;
+      });
+      if (think % 2 !== 0) return;
+      var ens = enemies();
+      known.forEach(function (k, id) { var b = G.ents.get(id); if (!b || b.dead) known.delete(id); });
+      ens.forEach(function (en) {
+        G.bldsOf(en).forEach(function (b) {
+          if (known.has(b.id)) return;
+          for (i = 0; i < mine.length; i++) {
+            var e = mine[i], r = (e.def.sight || 6) + b.size / 2 + 1;
+            if (Math.abs(e.x - b.x) < r && Math.abs(e.y - b.y) < r && Math.hypot(e.x - b.x, e.y - b.y) < r) { known.set(b.id, { x: b.x, y: b.y, owner: b.owner, type: b.type }); break; }
+          }
+        });
+      });
+    }
+    function unexploredNear(x, y) {
+      var best = null, bd = 1e9;
+      for (var k = 0; k < explored.length; k++) {
+        if (explored[k]) continue;
+        var cx = Math.min(G.map.w - 1.5, (k % ECW + 0.5) * EC), cy = Math.min(G.map.h - 1.5, (Math.floor(k / ECW) + 0.5) * EC), d = Math.hypot(cx - x, cy - y) + G.rand() * 20;
+        if (d < bd) { bd = d; best = { x: cx, y: cy }; }
+      }
+      return best;
+    }
+    // Czy pora na kolejną osadę (wtedy AI odkłada drewno i złoto zamiast szkolić wojsko).
+    function wantExpand(blds, halls) {
+      var t = G.t, maxHalls = 1 + Math.floor((t - 180) / (L.hardMode ? 300 : (level === 'easy' ? 600 : 420)));
+      if (t < (L.hardMode ? 240 : 330) || t - lastExpand < 100 || halls.length >= Math.min(maxHalls, L.hardMode ? 6 : 5)) return false;
+      if (blds.some(function (b) { return b.type === 'hall' && !b.complete; })) return false;
+      return true;
+    }
+    // Kolejna osada: najbliższe nieużywane złoże z dala od wrogów.
+    function expand(blds, workers, halls) {
+      if (!saving) return;
+      var t = G.t, cost = R.BUILDINGS.hall.cost;
+      if (P.res.wood < cost.wood + 50 || P.res.gold < cost.gold) return;
+      var main = halls[0] || blds[0], best = null, bd = 1e9, ens = enemies();
+      G.map.mines.forEach(function (mn) {
+        var cx = mn.x + 1, cy = mn.y + 1, r = G.nearestRes('gold', cx, cy, 2);
+        if (!r || r.amount < 2500) return;
+        if (blds.some(function (b) { return b.type === 'hall' && Math.hypot(b.x - cx, b.y - cy) < 16; })) return;
+        var danger = false;
+        known.forEach(function (k) { if (Math.hypot(k.x - cx, k.y - cy) < 24) danger = true; });
+        ens.forEach(function (en) { var s = G.map.starts[en]; if (s && Math.hypot(s.x + 2 - cx, s.y + 2 - cy) < 26) danger = true; });
+        if (danger) return;
+        var d = Math.hypot(cx - main.x, cy - main.y);
+        if (d > 18 && d < bd) { bd = d; best = { x: cx, y: cy }; }
+      });
+      if (!best) return;
+      var spot = null;
+      for (var a = 0; a < 8 && !spot; a++) { var ang = a * Math.PI / 4; spot = G.findSpot('hall', best.x + Math.cos(ang) * 5 - 2, best.y + Math.sin(ang) * 5 - 2, 5); }
+      if (!spot) return;
+      var crew = workers.filter(function (u) { return u.order.type === 'gather' && u.carryAmt === 0; }).sort(function (a2, b2) { return Math.hypot(a2.x - best.x, a2.y - best.y) - Math.hypot(b2.x - best.x, b2.y - best.y); }).slice(0, 3);
+      var res = G.place(owner, 'hall', spot.x, spot.y, crew, true);
+      if (res && res.bld) { lastExpand = t; res.bld.aiMine = best; }
+    }
+    // Wieże przy przeprawach i przełęczach bliższych naszej osadzie niż wrogom.
+    function chokeTowers(blds, workers, hall) {
+      if (think % 5 !== 0 || G.t < 480 || !G.map.chokes || !doneOf(blds, 'barracks')) return;
+      var lim = L.hardMode ? 3 : (L.towers ? 1 : 0), have = Object.keys(towersAt).length;
+      if (have >= lim || P.res.wood < 200 || P.res.gold < 120) return;
+      var ens = enemies(), best = null, bd = 1e9;
+      G.map.chokes.forEach(function (c, i) {
+        if (towersAt[i]) return;
+        var dMe = Math.hypot(c.x - hall.x, c.y - hall.y);
+        if (dMe > 40) return;
+        var closer = ens.every(function (en) { var s = G.map.starts[en]; return !s || Math.hypot(s.x + 2 - c.x, s.y + 2 - c.y) > dMe * 1.15; });
+        if (closer && dMe < bd) { bd = dMe; best = i; }
+      });
+      if (best === null) return;
+      var c = G.map.chokes[best], type = F.eliteBuilding === 'tabor' ? 'tabor' : 'tower', spot = G.findSpot(type, c.x - 1, c.y - 1, 6);
+      if (!spot) { towersAt[best] = -1; return; }
+      var bld = workers.filter(function (u) { return u.order.type === 'gather' && u.carryAmt === 0; })[0];
+      var r = G.place(owner, type, spot.x, spot.y, bld ? [bld] : [], true);
+      if (r && r.bld) towersAt[best] = r.bld.id; else towersAt[best] = -1;
+    }
+    function centroid(list) { var x = 0, y = 0; list.forEach(function (u) { x += u.x; y += u.y; }); return { x: x / list.length, y: y / list.length }; }
+    // Wojsko na dużej mapie: obrona osad, zwiadowca, patrole przy przeprawach, zbiórka i natarcie z flanki.
+    function bigCommand(blds, army, hall, halls) {
+      var idleOf = function (list) { return list.filter(function (u) { return u.order.type === 'idle'; }); };
+      // 1. obrona każdej osady
+      for (var h = 0; h < halls.length; h++) {
+        var th = G.nearestEnemyUnit(owner, halls[h].x, halls[h].y, 14);
+        if (th) {
+          var near = army.filter(function (u) { return Math.hypot(u.x - th.x, u.y - th.y) < 40 && (u.order.type === 'idle' || u.order.type === 'amove' || u.order.type === 'move'); });
+          if (near.length) G.cmd.move(near, th.x, th.y, true);
+          if (attack && attack.phase === 'gather') attack = null;
+          return;
+        }
+      }
+      // 2. zwiadowca: najpierw miejsca startowe wrogów, potem nieodkryte rejony
+      if (scout && (scout.dead || !G.ents.has(scout.id))) { scout = null; scoutGoal = null; }
+      if (!scout && G.t > 60) {
+        var cands = army.filter(function (u) { return u.def.role === 'cavalry'; });
+        if (!cands.length && G.t > 120) cands = army.filter(function (u) { return u.def.role !== 'artillery'; });
+        if (cands.length > (attack ? 0 : 1) || (cands.length && army.length > 3)) scout = cands[cands.length - 1];
+      }
+      if (scout && (scout.order.type === 'idle' || (scoutGoal && Math.hypot(scout.x - scoutGoal.x, scout.y - scoutGoal.y) < 4))) {
+        var ens = enemies(), goal = null;
+        for (var e = 0; e < ens.length && !goal; e++) { var st = G.map.starts[ens[e]]; if (st && !explored[Math.floor((st.y + 2) / EC) * ECW + Math.floor((st.x + 2) / EC)]) goal = { x: st.x + 2, y: st.y + 6 }; }
+        if (!goal) goal = unexploredNear(scout.x, scout.y);
+        if (goal) { scoutGoal = goal; G.cmd.move([scout], goal.x, goal.y, false); }
+      }
+      var force = army.filter(function (u) { return u !== scout; });
+      // 3. patrole: 3 jednostki krążą między osadami i przeprawami (od 6. minuty, gdy armia jest liczna)
+      patrol = patrol.filter(function (u) { return !u.dead && G.ents.has(u.id); });
+      if (G.t > 360 && !patrol.length && force.length > 14) patrol = idleOf(force).slice(0, 3);
+      if (patrol.length && patrol.every(function (u) { return u.order.type === 'idle'; })) {
+        var pts = halls.map(function (b) { return { x: b.x, y: b.y + 3 }; });
+        Object.keys(towersAt).forEach(function (i) { if (towersAt[i] > 0) pts.push(G.map.chokes[i]); });
+        if (pts.length) { var pt = pts[(think + owner) % pts.length]; G.cmd.move(patrol, pt.x, pt.y, true); }
+      }
+      force = force.filter(function (u) { return patrol.indexOf(u) < 0; });
+      // 4. natarcie: cel to znany budynek wroga (najbliższy), a bez wiedzy — nieodkryta baza wroga
+      var need = (opts.attackSize || Math.round(L.attack * 2.5)) + Math.min(40, Math.floor(G.t / 60)) - (L.hardMode ? 4 : 0);
+      if (P.popLimit) need = Math.min(need, Math.round(P.popLimit * 0.45));
+      if (attack && (force.length < 4 || !attackTargetAlive())) attack = null;
+      if (!attack) {
+        if (force.length < need || opts.stance === 'defend' || G.t < (opts.firstAttack || 0) || G.t < firstBig) {
+          var rp = { x: hall.x + (G.map.w / 2 - hall.x) * 0.08, y: hall.y + (G.map.h / 2 - hall.y) * 0.08 + 4 };
+          var far = idleOf(force).filter(function (u) { return Math.hypot(u.x - rp.x, u.y - rp.y) > 6; });
+          if (far.length) G.cmd.move(far, rp.x, rp.y, false);
+          return;
+        }
+        var tgt = pickTarget(hall);
+        if (!tgt) return;
+        // punkt zbiórki w 1/3 drogi, z odchyleniem na flankę (co drugie natarcie z drugiej strony)
+        var dx = tgt.x - hall.x, dy = tgt.y - hall.y, dl = Math.hypot(dx, dy) || 1, side = (nAttacks++ % 2 ? 1 : -1) * (0.25 + G.rand() * 0.2);
+        var gx = hall.x + dx * 0.35 - dy / dl * dl * side * 0.5, gy = hall.y + dy * 0.35 + dx / dl * dl * side * 0.5;
+        var wx = tgt.x - dx / dl * 14 - dy / dl * 18 * Math.sign(side), wy = tgt.y - dy / dl * 14 + dx / dl * 18 * Math.sign(side);
+        attack = { tgt: tgt, phase: 'gather', g: clampPt(gx, gy), w: clampPt(wx, wy), t: G.t };
+        G.cmd.move(force, attack.g.x, attack.g.y, false);
+        return;
+      }
+      if (attack.phase === 'gather') {
+        var at = force.filter(function (u) { return Math.hypot(u.x - attack.g.x, u.y - attack.g.y) < 12; }).length;
+        idleOf(force).forEach(function (u) { if (Math.hypot(u.x - attack.g.x, u.y - attack.g.y) > 12) G.cmd.move([u], attack.g.x, attack.g.y, false); });
+        if (at >= force.length * 0.75 || G.t - attack.t > 120) { attack.phase = 'flank'; attack.t = G.t; G.cmd.move(force, attack.w.x, attack.w.y, true); }
+        return;
+      }
+      if (attack.phase === 'flank') {
+        var atw = force.filter(function (u) { return Math.hypot(u.x - attack.w.x, u.y - attack.w.y) < 10; }).length;
+        if (atw >= force.length * 0.6 || G.t - attack.t > 100) { attack.phase = 'strike'; G.cmd.move(force, attack.tgt.x, attack.tgt.y, true); }
+        else idleOf(force).forEach(function (u) { G.cmd.move([u], attack.w.x, attack.w.y, true); });
+        return;
+      }
+      // uderzenie: bezczynni idą na następny znany budynek
+      var ready = idleOf(force);
+      if (ready.length) { var nt = pickTarget(centroid(force)); if (nt) { attack.tgt = nt; G.cmd.move(ready, nt.x, nt.y, true); } }
+    }
+    function clampPt(x, y) { return { x: R.clamp(x, 2, G.map.w - 3), y: R.clamp(y, 2, G.map.h - 3) }; }
+    function attackTargetAlive() {
+      if (!attack) return false;
+      if (attack.tgt.id) { var b = G.ents.get(attack.tgt.id); if (b && !b.dead) return true; return pickTarget(attack.tgt) !== null; }
+      return true;
+    }
+    function pickTarget(from) {
+      var best = null, bd = 1e9;
+      known.forEach(function (k, id) {
+        if (!G.hostile(owner, k.owner) || G.players[k.owner].defeated) return;
+        var d = Math.hypot(k.x - from.x, k.y - from.y) + (k.type === 'hall' ? -10 : 0);
+        if (d < bd) { bd = d; best = { x: k.x, y: k.y, id: id }; }
+      });
+      if (best) return best;
+      // nic nie znamy: idziemy na najbliższe miejsce startowe wroga, którego jeszcze nie odkryto
+      enemies().forEach(function (en) {
+        var st = G.map.starts[en];
+        if (!st) return;
+        var d = Math.hypot(st.x + 2 - from.x, st.y + 2 - from.y);
+        if (d < bd) { bd = d; best = { x: st.x + 2, y: st.y + 2, id: 0 }; }
+      });
+      return best;
+    }
+
     return {
-      level: level,
+      level: level, known: known, big: BIG,
+      state: function () { return { known: known.size, explored: explored ? explored.reduce(function (a, b) { return a + b; }, 0) / explored.length : 1, attack: attack ? attack.phase : null, scout: !!scout, patrol: patrol.length, towers: Object.keys(towersAt).length, attacks: nAttacks }; },
       update: function (dt) {
         timer -= dt;
         if (timer > 0) return;
