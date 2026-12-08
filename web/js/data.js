@@ -6,7 +6,7 @@ var RZ = {};
 (function (R) {
   'use strict';
 
-  R.VERSION = '0.6.0';
+  R.VERSION = '0.7.0';
   R.TILE = 32;                       // rozmiar kafelka w pikselach
   R.STEP = 0.05;                     // stały krok symulacji w sekundach
   R.CARRY = 10;                      // ile surowca pracownik niesie naraz

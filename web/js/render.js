@@ -135,10 +135,15 @@
     var water = A.waterPattern(), wpat = null;
     var vig = null;
     // ---- sektory terenu: pamięć podręczna LRU z limitem (MB) i malowanie w budżecie czasu klatki ----
+    // Wpis sektora: { full: płótno 512x256 albo null, half: kopia 256x128 albo null }. Przy oddaleniu trzymane są
+    // same kopie połówkowe (4x mniej pamięci), pełna rozdzielczość jest malowana dopiero po przybliżeniu.
     var CWc = terr.chunkW, CHc = terr.chunkH, chunkBytes = CWc * CHc * 4;
-    if (!terr.cache) { terr.cache = new Map(); terr.prepainted.forEach(function (cv, key) { terr.cache.set(key, cv); }); terr.prepainted.clear(); }
+    if (!terr.cache) { terr.cache = new Map(); terr.prepainted.forEach(function (cv, key) { terr.cache.set(key, { full: cv, half: null }); }); terr.prepainted.clear(); }
     var tcache = terr.cache, tstat = { drawn: 0, fallback: 0, paintedNow: 0, evicted: 0, frameMissing: 0 };
     function cacheLimit() { return Math.max(8, R.terrainCacheMB || R.TERRAIN_CACHE_MB) * 1048576; }
+    function entryBytes(e) { return (e.full ? chunkBytes : 0) + (e.half ? chunkBytes / 4 : 0); }
+    function cacheBytes() { var b = 0; tcache.forEach(function (e) { b += entryBytes(e); }); return b; }
+    function halfOf(cv) { var hc = document.createElement('canvas'); hc.width = CWc / 2; hc.height = CHc / 2; var hg = hc.getContext('2d'); hg.imageSmoothingQuality = 'medium'; hg.drawImage(cv, 0, 0, CWc / 2, CHc / 2); return hc; }
     // ---- kubełki przestrzennych obiektów statycznych (16x16 kafelków): ozdoby i zasoby ----
     var BK = 16, BCOLS = Math.ceil((MW + 2 * Mg) / BK) + 1, BROWS = Math.ceil((MH + 2 * Mg) / BK) + 1;
     function bkey(x, y) { return clamp(Math.floor((y + Mg) / BK), 0, BROWS - 1) * BCOLS + clamp(Math.floor((x + Mg) / BK), 0, BCOLS - 1); }
@@ -402,60 +407,101 @@
     // najpierw), a do tego czasu zastępowane podglądem 1/8. Krawędzie sektorów są zaokrąglane do pikseli
     // urządzenia, więc sąsiednie sektory stykają się bez szczelin i bez nakładania.
     function drawTerrain(budgetMs) {
-      var t0 = performance.now(), f = focusIso(), hw = W / (2 * k), hh = Hc / (2 * k), s = k * dpr;
+      var t0 = performance.now(), f = focusIso(), hw = W / (2 * k), hh = Hc / (2 * k), s = k * dpr, half = s <= 0.6;
       var c0 = Math.max(0, Math.floor((f[0] - hw) / CWc)), c1 = Math.min(terr.cols - 1, Math.floor((f[0] + hw) / CWc));
       var r0 = Math.max(0, Math.floor((f[1] - hh) / CHc)), r1 = Math.min(terr.rows - 1, Math.floor((f[1] + hh) / CHc));
-      var vis = new Set(), missing = [], c, r, key, cv;
+      var vis = new Set(), missing = [], c, r, key, e;
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       function dx(X) { return Math.round((X - f[0]) * s + W / 2 * dpr); }
       function dy(Y) { return Math.round((Y - f[1]) * s + Hc / 2 * dpr); }
-      function blit(c, r, cv) {
+      function blit(c, r, cv, scale) {
         var X0 = c * CWc, Y0 = r * CHc, a = dx(X0), b = dy(Y0), a2 = dx(X0 + CWc), b2 = dy(Y0 + CHc);
-        if (cv) ctx.drawImage(cv, 0, 0, CWc, CHc, a, b, a2 - a, b2 - b);
-        else { var o = terr.overScale; ctx.drawImage(terr.over, X0 / o, Y0 / o, CWc / o, CHc / o, a, b, a2 - a, b2 - b); }
+        ctx.drawImage(cv, 0, 0, CWc / scale, CHc / scale, a, b, a2 - a, b2 - b);
+      }
+      function blitOver(c, r) {
+        var X0 = c * CWc, Y0 = r * CHc, a = dx(X0), b = dy(Y0), a2 = dx(X0 + CWc), b2 = dy(Y0 + CHc), o = terr.overScale;
+        ctx.drawImage(terr.over, X0 / o, Y0 / o, CWc / o, CHc / o, a, b, a2 - a, b2 - b);
+      }
+      // czy wpis wystarcza w tej skali; jeśli tak, rysuje go
+      function show(c, r, e) {
+        if (half) { if (!e.half && e.full) e.half = halfOf(e.full); if (e.half) { blit(c, r, e.half, 2); return true; } return false; }
+        if (e.full) { blit(c, r, e.full, 1); return true; }
+        if (e.half) blit(c, r, e.half, 2);
+        return false;
       }
       tstat.drawn = 0; tstat.fallback = 0; tstat.paintedNow = 0;
       for (r = r0; r <= r1; r++) for (c = c0; c <= c1; c++) {
-        key = c + ',' + r; vis.add(key); cv = tcache.get(key);
-        if (cv) { tcache.delete(key); tcache.set(key, cv); blit(c, r, cv); tstat.drawn++; }
-        else { missing.push([Math.abs((c + 0.5) * CWc - f[0]) / CWc + Math.abs((r + 0.5) * CHc - f[1]) / CHc * 2, c, r]); blit(c, r, null); tstat.fallback++; }
+        key = c + ',' + r; vis.add(key); e = tcache.get(key);
+        if (e) { tcache.delete(key); tcache.set(key, e); }
+        if (e && show(c, r, e)) { tstat.drawn++; continue; }
+        if (!e || !e.half) blitOver(c, r);
+        missing.push([Math.abs((c + 0.5) * CWc - f[0]) / CWc + Math.abs((r + 0.5) * CHc - f[1]) / CHc * 2, c, r]); tstat.fallback++;
       }
       missing.sort(function (a, b) { return a[0] - b[0]; });
       for (var m = 0; m < missing.length; m++) {
         if (m > 0 && performance.now() - t0 > budgetMs) break;
         c = missing[m][1]; r = missing[m][2]; key = c + ',' + r;
-        cv = terr.paint(c, r); tcache.set(key, cv); blit(c, r, cv); tstat.paintedNow++; tstat.fallback--; tstat.drawn++;
+        var cv = terr.paint(c, r);
+        e = tcache.get(key) || { full: null, half: null };
+        if (half) { e.half = halfOf(cv); e.full = null; } else e.full = cv;
+        tcache.delete(key); tcache.set(key, e);
+        show(c, r, e); tstat.paintedNow++; tstat.fallback--; tstat.drawn++;
       }
       tstat.frameMissing = missing.length - tstat.paintedNow;
       // zapas: pierścień sektorów wokół kadru, gdy kadr jest kompletny i została rezerwa czasu
+      var bytes = cacheBytes(), lim = cacheLimit();
       if (!tstat.frameMissing && performance.now() - t0 < budgetMs * 0.4) {
         var best = null;
         for (r = r0 - 1; r <= r1 + 1; r++) for (c = c0 - 1; c <= c1 + 1; c++) {
-          if (c < 0 || r < 0 || c >= terr.cols || r >= terr.rows || vis.has(c + ',' + r) || tcache.has(c + ',' + r)) continue;
+          if (c < 0 || r < 0 || c >= terr.cols || r >= terr.rows || vis.has(c + ',' + r)) continue;
+          var ex = tcache.get(c + ',' + r);
+          if (ex && (half ? (ex.half || ex.full) : ex.full)) continue;
           var d = Math.abs((c + 0.5) * CWc - f[0]) / CWc + Math.abs((r + 0.5) * CHc - f[1]) / CHc * 2;
           if (!best || d < best[0]) best = [d, c, r];
         }
-        if (best && tcache.size * chunkBytes < cacheLimit() - chunkBytes) tcache.set(best[1] + ',' + best[2], terr.paint(best[1], best[2]));
+        if (best && bytes < lim - chunkBytes) {
+          var pc = terr.paint(best[1], best[2]), pe = tcache.get(best[1] + ',' + best[2]) || { full: null, half: null };
+          if (half) pe.half = halfOf(pc); else pe.full = pc;
+          tcache.set(best[1] + ',' + best[2], pe); bytes = cacheBytes();
+        }
       }
-      // limit pamięci: usuwamy najdawniej używane sektory spoza kadru
-      var lim = cacheLimit();
-      if (tcache.size * chunkBytes > lim) {
+      // limit pamięci: najpierw zwalniamy pełne płótna sektorów spoza kadru (zostają kopie połówkowe), potem całe wpisy
+      if (bytes > lim) {
         var it = tcache.keys(), nx;
-        while (tcache.size * chunkBytes > lim && !(nx = it.next()).done) { if (!vis.has(nx.value)) { tcache.delete(nx.value); tstat.evicted++; } }
+        while (bytes > lim && !(nx = it.next()).done) {
+          if (vis.has(nx.value)) continue;
+          var ev = tcache.get(nx.value);
+          if (ev.full && !half) { if (!ev.half) ev.half = halfOf(ev.full); bytes -= chunkBytes * 0.75; ev.full = null; tstat.evicted++; continue; }
+          bytes -= entryBytes(ev); tcache.delete(nx.value); tstat.evicted++;
+        }
+        if (bytes > lim) {                                  // kadr większy niż limit: pełne płótna w kadrze ustępują kopiom
+          it = tcache.keys();
+          while (bytes > lim && !(nx = it.next()).done) { var vv = tcache.get(nx.value); if (vv.full && vv.half && half) { vv.full = null; bytes -= chunkBytes; } }
+        }
       }
       setWorld();
     }
     // Mgła: wygładzanie i odświeżanie tekstury tylko w prostokącie kadru (z zapasem), więc koszt nie rośnie z mapą.
+    var fogWin = '', fogStill = false;
     function drawFog(dt) {
-      var D = fogImg.data, i, j, kf = Math.min(1, dt * 5), vr = bucketRange(40, 40, 40);
+      if (G.fogOff && fogStill) return;
+      var D = fogImg.data, i, j, kf = Math.min(1, dt * 5), vr = bucketRange(40, 40, 40), moved = false;
       var ti0 = clamp(Math.floor(vr.x0) - 3, 0, MW - 1), ti1 = clamp(Math.ceil(vr.x1) + 3, 0, MW - 1), tj0 = clamp(Math.floor(vr.y0) - 3, 0, MH - 1), tj1 = clamp(Math.ceil(vr.y1) + 3, 0, MH - 1);
-      for (j = tj0; j <= tj1; j++) for (i = ti0; i <= ti1; i++) { var q = j * MW + i, f = map.fog[q], tg = f === 2 ? 0 : (f === 1 ? 0.46 : 1); fogA[q] += (tg - fogA[q]) * kf; }
-      var fi0 = ti0 === 0 ? 0 : ti0 + Mg, fi1 = ti1 === MW - 1 ? FW - 1 : ti1 + Mg, fj0 = tj0 === 0 ? 0 : tj0 + Mg, fj1 = tj1 === MH - 1 ? FH - 1 : tj1 + Mg;
-      for (j = fj0; j <= fj1; j++) {
-        var cj = clamp(j - Mg, 0, MH - 1);
-        for (i = fi0; i <= fi1; i++) { var o = (j * FW + i) * 4; D[o] = 6; D[o + 1] = 8; D[o + 2] = 10; D[o + 3] = fogA[cj * MW + clamp(i - Mg, 0, MW - 1)] * 255; }
+      for (j = tj0; j <= tj1; j++) for (i = ti0; i <= ti1; i++) {
+        var q = j * MW + i, f = map.fog[q], tg = f === 2 ? 0 : (f === 1 ? 0.46 : 1), dl = tg - fogA[q];
+        if (dl > 0.002 || dl < -0.002) { fogA[q] += dl * kf; moved = true; } else fogA[q] = tg;
       }
-      fogG.putImageData(fogImg, 0, 0, fi0, fj0, fi1 - fi0 + 1, fj1 - fj0 + 1);
+      var fi0 = ti0 === 0 ? 0 : ti0 + Mg, fi1 = ti1 === MW - 1 ? FW - 1 : ti1 + Mg, fj0 = tj0 === 0 ? 0 : tj0 + Mg, fj1 = tj1 === MH - 1 ? FH - 1 : tj1 + Mg;
+      var win = fi0 + ',' + fj0 + ',' + fi1 + ',' + fj1;
+      if (moved || win !== fogWin) {
+        for (j = fj0; j <= fj1; j++) {
+          var cj = clamp(j - Mg, 0, MH - 1);
+          for (i = fi0; i <= fi1; i++) { var o = (j * FW + i) * 4; D[o] = 6; D[o + 1] = 8; D[o + 2] = 10; D[o + 3] = fogA[cj * MW + clamp(i - Mg, 0, MW - 1)] * 255; }
+        }
+        fogG.putImageData(fogImg, 0, 0, fi0, fj0, fi1 - fi0 + 1, fj1 - fj0 + 1);
+        fogWin = win;
+      }
+      if (G.fogOff && !moved) { fogStill = true; return; }
       var fo = focusIso(), e = (W / 2 - fo[0] * k + ox * k) * dpr, f2 = (Hc / 2 - fo[1] * k + oy * k) * dpr, s = k * dpr;
       ctx.setTransform(HW * s, HH * s, -HW * s, HH * s, e, f2);
       ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'low';
@@ -671,8 +717,9 @@
 
     function stats() {
       var s = A.stats();
-      return { mode: 'iso-2.5d', sprites: shown, terrainPx: tcache.size * CWc * CHc, chunks: tcache.size, chunkGrid: terr.cols + 'x' + terr.rows,
-        cacheMB: +(tcache.size * chunkBytes / 1048576).toFixed(1), cacheLimitMB: +(cacheLimit() / 1048576).toFixed(0), chunksDrawn: tstat.drawn, chunksFallback: tstat.fallback,
+      var cb = cacheBytes();
+      return { mode: 'iso-2.5d', sprites: shown, terrainPx: cb / 4, chunks: tcache.size, chunkGrid: terr.cols + 'x' + terr.rows,
+        cacheMB: +(cb / 1048576).toFixed(1), cacheLimitMB: +(cacheLimit() / 1048576).toFixed(0), chunksDrawn: tstat.drawn, chunksFallback: tstat.fallback,
         chunksPaintedNow: tstat.paintedNow, chunksEvicted: tstat.evicted, chunkPaints: terr.stats.painted, avgChunkMs: terr.stats.painted ? +(terr.stats.ms / terr.stats.painted).toFixed(1) : 0, zoom: k, frameMs: +frameMs.toFixed(2), particles: parts.length, atlasPages: s.pages, baked: s.baked, queued: s.queued, avgBakeMs: s.avgBakeMs };
     }
 

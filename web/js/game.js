@@ -90,7 +90,7 @@
       var d = R.UNIT[defId];
       return addEnt({
         kind: 'unit', def: d, type: defId, owner: owner, x: x, y: y, hp: d.hp, maxHp: d.hp,
-        cd: 0, order: { type: 'idle' }, path: null, pathT: 0, scanT: 0,
+        cd: 0, order: { type: 'idle' }, path: null, pathT: 0, scanT: LONG ? (G.nextId % 8) * R.STEP : 0,
         carry: null, carryAmt: 0, hold: false, moving: false, moveDist: 0, chargeReady: false,
         building: false, dead: false, lastHit: -99
       });
@@ -321,8 +321,11 @@
     // Najbliższy wróg w zasięgu; jednostki mają pierwszeństwo przed budynkami.
     function findTarget(src, range) {
       var s = rectOf(src), best = null, bestScore = Infinity;
+      var sx = (s.x0 + s.x1) / 2, sy = (s.y0 + s.y1) / 2, sh = (s.x1 - s.x0) / 2 + range;
       nearDyn(s.x0 - range - 1.5, s.y0 - range - 1.5, s.x1 + range + 1.5, s.y1 + range + 1.5, function (e) {
         if (e.dead || !hostile(e.owner, src.owner) || (e.kind !== 'unit' && e.kind !== 'bld')) return;
+        var eh = e.kind === 'bld' ? e.size / 2 : 0.35;                 // szybkie odrzucenie: odstęp nie może być mniejszy
+        if (Math.abs(e.x - sx) - eh > sh || Math.abs(e.y - sy) - eh > sh) return;
         var g = gap(s, rectOf(e));
         if (g > range) return;
         var score = g + (e.kind === 'bld' ? 50 : 0);
@@ -413,13 +416,7 @@
     }
     var fieldQueue = [];
     function runFields() {
-      var budget = 9000;
-      while (fieldQueue.length && budget > 0) {
-        var f = fieldQueue[0], before = budget;
-        if (f.job.run(Math.min(budget, 9000))) fieldQueue.shift();
-        budget -= 9000;
-        if (before === budget) break;
-      }
+      if (fieldQueue[0].job.run(5000)) fieldQueue.shift();
     }
     function regionReachable(u, rect, thr) {
       if (regionsVer !== map.occVersion && (!regions || G.t - (regions.t || 0) > 2)) { regions = R.labelRegions(map, regions); regions.t = G.t; regionsVer = map.occVersion; }
@@ -600,18 +597,26 @@
       var fog = map.fog;
       if (G.fogOff) { fog.fill(2); return; }
       for (var k = 0; k < fog.length; k++) if (fog[k] === 2) fog[k] = 1;
+      // widzenie liczone od środka kafelka z gotowej tablicy przesunięć koła; ten sam kafelek i zasięg liczymy raz
+      var done = new Set();
       G.dyn.forEach(function (e) {
         if (e.owner !== G.me || e.dead || e.kind === 'res') return;
-        var r = e.kind === 'bld' && !e.complete ? 3 : e.def.sight;
-        var cx = e.x, cy = e.y;
-        for (var j = Math.floor(cy - r); j <= Math.ceil(cy + r); j++) {
-          for (var i = Math.floor(cx - r); i <= Math.ceil(cx + r); i++) {
-            if (!inb(i, j)) continue;
-            var dx = i + 0.5 - cx, dy = j + 0.5 - cy;
-            if (dx * dx + dy * dy <= r * r) fog[j * map.w + i] = 2;
-          }
+        var r = e.kind === 'bld' && !e.complete ? 3 : e.def.sight, ti = Math.floor(e.x), tj = Math.floor(e.y), key = (tj * map.w + ti) * 32 + r;
+        if (done.has(key)) return;
+        done.add(key);
+        var offs = circleOffsets(r);
+        for (var q = 0; q < offs.length; q += 2) {
+          var i = ti + offs[q], j = tj + offs[q + 1];
+          if (i >= 0 && j >= 0 && i < map.w && j < map.h) fog[j * map.w + i] = 2;
         }
       });
+    }
+    var circles = {};
+    function circleOffsets(r) {
+      if (circles[r]) return circles[r];
+      var out = [], R0 = Math.ceil(r) + 1;
+      for (var dj = -R0; dj <= R0; dj++) for (var di = -R0; di <= R0; di++) if (di * di + dj * dj <= r * r) out.push(di, dj);
+      return (circles[r] = out);
     }
     // Gracz przegrywa, gdy traci wszystkie budynki. Partia kończy się, gdy zostaje jeden żywy gracz z bazą.
     function checkVictory() {

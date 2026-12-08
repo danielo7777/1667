@@ -8,7 +8,7 @@ const vm = require('vm');
 const ROOT = path.resolve(__dirname, '..');
 const JS = ['data.js', 'map.js', 'game.js', 'ai.js'].map((f) => path.join(ROOT, 'web', 'js', f));
 
-const ctx = vm.createContext({ console, Math, Map, Set, Float32Array, Int32Array, Uint8Array, Infinity, Object, Array, Number, String, JSON });
+const ctx = vm.createContext({ console, Math, Map, Set, Float32Array, Float64Array, Int32Array, Uint8Array, Uint32Array, Infinity, Object, Array, Number, String, JSON, Date });
 for (const f of JS) vm.runInContext(fs.readFileSync(f, 'utf8'), ctx, { filename: f });
 const R = ctx.RZ;
 
@@ -419,6 +419,186 @@ test('partia AI kontra AI kończy się zwycięzcą (kilka ustawień, do 25 min g
     assert(G.over && G.over.winner >= 0, map + ': brak zwycięzcy po ' + G.t.toFixed(0) + ' s');
     assert(G.players[0].stats.killed + G.players[1].stats.killed > 10, map + ': zbyt mało walk');
   }
+});
+
+
+// ====================================================================================================
+console.log('\n== Wersja 0.7.0: regresja misji, światy, rozmiary, AI dużych map, wydajność ==');
+function hashState(G) { let h = 0; G.ents.forEach((e) => { if (e.kind !== 'res') h = (h * 31 + Math.round(e.x * 100) * 7 + Math.round(e.y * 100) * 13 + Math.round(e.hp) + e.id) % 1000000007; }); return h; }
+test('regresja: misje 1–13 przebiegają identycznie jak w 0.6.0 (ślady co 20 s przez 120 s)', () => {
+  const fx = JSON.parse(fs.readFileSync(path.join(ROOT, 'tests', 'fixtures', 'missions_060_trace.json'), 'utf8'));
+  for (const m of R.MISSIONS) {
+    const G = R.createGame({ map: m.map, seed: m.seed, mission: m, start: m.start, players: m.players.map((p) => Object.assign({}, p, { human: false })) });
+    const hs = [];
+    for (let s = 1; s <= fx.steps; s++) { G.step(R.STEP); if (s % fx.every === 0) hs.push(hashState(G)); }
+    eq(JSON.stringify(hs), JSON.stringify(fx.missions[m.id]), 'misja ' + m.id);
+  }
+});
+test('mapy misji bez zmian: wymiary, bazy i złoża jak w definicjach 0.6.0', () => {
+  for (const m of R.MISSIONS) {
+    const d = R.MAP_BY_ID[m.map], mp = R.createMap(d);
+    assert(!d.template && mp.w === d.w && mp.h === d.h, 'misja ' + m.id + ' ma mapę ' + d.w + 'x' + d.h);
+    assert(!mp.road && !mp.speed, 'misja ' + m.id + ': brak traktów i modyfikatorów szybkości');
+  }
+});
+test('rozmiary: powierzchnia świata rośnie zgodnie z mnożnikiem (x1…x25, ±4%)', () => {
+  eq(R.MAP_SIZES.map((z) => z.mul).join(','), '1,2,4,8,12,20,25', 'mnożniki');
+  for (const z of R.MAP_SIZES) for (const t of ['mazowsze', 'dzikie', 'baltyk']) {
+    const d = R.worldDef({ template: t, mul: z.mul, seed: 5 });
+    const ratio = d.w * d.h / (R.MAP_BASE_AREA * z.mul);
+    assert(Math.abs(ratio - 1) < 0.04, t + ' x' + z.mul + ': ' + d.w + 'x' + d.h + ' (' + ratio.toFixed(3) + ')');
+  }
+});
+test('światy: 10 szablonów w rozmiarach x1, x4, x12 — bazy połączone, przeprawy, trakty, złoża', () => {
+  eq(R.TEMPLATE_ORDER.length, 10, 'dziesięć typów map');
+  const T = R.TERRAIN;
+  for (const t of R.TEMPLATE_ORDER) for (const mul of [1, 4, 12]) {
+    const n = mul >= 12 ? 4 : 2, m = R.createWorld(R.worldDef({ template: t, mul, seed: 31337, players: n }));
+    eq(m.starts.length, n, t + ' x' + mul + ': bazy');
+    for (let i = 1; i < n; i++) assert(R.mapConnected(m, m.starts[0].x + 2, m.starts[0].y + 6, m.starts[i].x + 2, m.starts[i].y + 6), t + ' x' + mul + ': baza ' + i + ' połączona');
+    assert(m.mines.length >= n, t + ' x' + mul + ': złoża przy bazach');
+    if (mul >= 4) {
+      let road = 0; for (let k = 0; k < m.road.length; k++) road += m.road[k];
+      assert(road > m.w * m.h * 0.02, t + ' x' + mul + ': trakty (' + road + ')');
+      assert(m.props.length >= 3 && m.mines.length >= 12, t + ' x' + mul + ': wsie/ruiny i odległe złoża');
+    }
+  }
+});
+test('światy różnią się charakterem (udział lasu, gór, bagien, wody, liczba przepraw)', () => {
+  const stat = {};
+  for (const t of R.TEMPLATE_ORDER) {
+    const m = R.createWorld(R.worldDef({ template: t, mul: 4, seed: 99, players: 2 })), c = [0, 0, 0, 0, 0, 0, 0], N = m.w * m.h;
+    for (let k = 0; k < N; k++) c[m.terrain[k]]++;
+    stat[t] = { las: m.trees.length / N, skala: c[3] / N, bagno: c[4] / N, woda: c[2] / N, przeprawy: m.chokes.length };
+  }
+  assert(stat.litwa.las > 0.2 && stat.litwa.las > stat.mazowsze.las * 2, 'Puszcze: najwięcej lasu ' + JSON.stringify(stat.litwa));
+  assert(stat.dzikie.las < 0.05 && stat.step.las < 0.06, 'Dzikie Pola i Step: mało drewna');
+  assert(stat.karpaty.skala > 0.15, 'Karpaty: góry ' + stat.karpaty.skala.toFixed(2));
+  assert(stat.polesie.bagno > 0.15, 'Polesie: bagna ' + stat.polesie.bagno.toFixed(2));
+  assert(stat.baltyk.woda > 0.15, 'Bałtyk: morze ' + stat.baltyk.woda.toFixed(2));
+  assert(stat.smolensk.przeprawy >= 4 && stat.wisla.przeprawy >= 4, 'Wisła i Smoleńsk: przeprawy');
+});
+test('ziarno: ten sam świat dla tego samego ziarna, inny dla innego', () => {
+  const a = R.createWorld(R.worldDef({ template: 'pogranicze', mul: 4, seed: 1234 })), b = R.createWorld(R.worldDef({ template: 'pogranicze', mul: 4, seed: 1234 }));
+  const c = R.createWorld(R.worldDef({ template: 'pogranicze', mul: 4, seed: 4321 }));
+  eq(Buffer.from(a.terrain).toString('base64'), Buffer.from(b.terrain).toString('base64'), 'powtarzalny teren');
+  eq(a.trees.length, b.trees.length, 'te same lasy');
+  assert(Buffer.from(a.terrain).toString('base64') !== Buffer.from(c.terrain).toString('base64'), 'inne ziarno, inny świat');
+});
+test('2–8 graczy: osobne bazy z odstępem, drużyny obok siebie, wszystkie połączone', () => {
+  for (const n of [2, 3, 5, 8]) for (const mul of [4, 20]) {
+    const teams = Array.from({ length: n }, (_, i) => (i % 2) + 1), m = R.createWorld(R.worldDef({ template: 'mazowsze', mul, seed: 77 + n, players: n, teams }));
+    eq(m.starts.length, n, n + ' graczy');
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) assert(Math.hypot(m.starts[i].x - m.starts[j].x, m.starts[i].y - m.starts[j].y) >= 13, n + ' graczy x' + mul + ': bazy ' + i + ' i ' + j + ' za blisko');
+    for (let i = 1; i < n; i++) assert(R.mapConnected(m, m.starts[0].x + 2, m.starts[0].y + 6, m.starts[i].x + 2, m.starts[i].y + 6), 'połączenie ' + i);
+  }
+  const G = R.createGame({ mapDef: R.worldDef({ template: 'step', mul: 8, seed: 3, players: 8 }), seed: 3, players: Array.from({ length: 8 }, (_, i) => ({ faction: R.FACTION_ORDER[i % 4], human: i === 0, level: 'easy', team: i < 4 ? 1 : 2 })) });
+  eq(G.players.filter((P) => G.bldsOf(P.idx).some((b) => b.type === 'hall')).length, 8, 'osiem siedzib');
+  assert(!G.hostile(0, 3) && G.hostile(0, 4), 'drużyny 4 na 4');
+  run(G, 30);
+  assert(!G.over, 'gra trwa');
+});
+function worldGame(opts) {
+  opts = opts || {};
+  const n = opts.players || 2;
+  return R.createGame({ mapDef: R.worldDef({ template: opts.template || 'polesie', mul: opts.mul || 4, seed: opts.seed || 2024, players: n }), seed: 5, popLimit: opts.pop, fog: opts.fog,
+    players: Array.from({ length: n }, (_, i) => ({ faction: R.FACTION_ORDER[i % 4], human: i === 0, level: opts.level || 'normal', ai: opts.ai === false && i > 0 ? false : undefined, team: i + 1 })) });
+}
+test('teren: bagno spowalnia, trakt handlowy przyspiesza marsz', () => {
+  const G = worldGame({ template: 'polesie', ai: false }), m = G.map, T = R.TERRAIN;
+  function find(pred) { for (let j = 5; j < m.h - 5; j++) for (let i = 5; i < m.w - 25; i++) { let ok = true; for (let d = 0; d < 12 && ok; d++) ok = pred(i + d, j); if (ok) return { i, j }; } return null; }
+  const marsh = find((i, j) => m.terrain[j * m.w + i] === T.MARSH && !m.occ[j * m.w + i]), grass = find((i, j) => m.terrain[j * m.w + i] === T.GRASS && !m.road[j * m.w + i] && !m.occ[j * m.w + i]);
+  assert(marsh && grass, 'odcinki bagna i trawy');
+  const a = G.spawn(0, 'rz.infantry', marsh.i + 0.5, marsh.j + 0.5), b = G.spawn(0, 'rz.infantry', grass.i + 0.5, grass.j + 0.5);
+  G.cmd.move([a], marsh.i + 11.5, marsh.j + 0.5); G.cmd.move([b], grass.i + 11.5, grass.j + 0.5);
+  run(G, 2);
+  const da = a.x - (marsh.i + 0.5), db = b.x - (grass.i + 0.5);
+  assert(da < db * 0.7, 'bagno ' + da.toFixed(2) + ' vs trawa ' + db.toFixed(2));
+  assert(m.speed && Math.max.apply(null, Array.from(m.speed)) >= R.ROAD_SPEED - 1e-6, 'trakty mają premię szybkości');
+});
+test('limit ludności: chaty i Ratusze nie podnoszą go ponad ustawienie', () => {
+  const G = worldGame({ pop: 100, ai: false }), me = G.players[0];
+  me.res.wood = 99999; me.res.gold = 99999;
+  const hall = G.bldsOf(0)[0];
+  let placed = 0;
+  for (let k = 0; k < 40; k++) { const sp = G.findSpot('house', hall.x, hall.y, 30); if (!sp) break; const r = G.place(0, 'house', sp.x, sp.y, [], true); if (r.bld) { r.bld.complete = true; placed++; } }
+  assert(placed >= 25, 'postawiono ' + placed + ' chat');
+  eq(G.supplyCap(0), 100, 'limit 100');
+});
+test('mgła wyłączona: cała mapa odkryta i wszyscy widoczni', () => {
+  const G = worldGame({ fog: false, ai: false });
+  run(G, 1);
+  assert(Array.from(G.map.fog).every((f) => f === 2), 'cała mapa widoczna');
+  assert(G.visible(G.bldsOf(1)[0]), 'wroga baza widoczna');
+});
+test('rozbudowa państwa: nowy Ratusz przy złożu i Twierdza z działami', () => {
+  const G = worldGame({ ai: false }), me = G.players[0];
+  me.res.wood = 5000; me.res.gold = 5000;
+  const w = G.unitsOf(0).filter((u) => u.def.role === 'worker'), hall0 = G.bldsOf(0)[0];
+  const mine = G.map.mines.map((mn) => ({ mn, d: Math.hypot(mn.x - hall0.x, mn.y - hall0.y) })).filter((o) => o.d > 14).sort((a, b) => a.d - b.d)[0].mn;
+  const sp = G.findSpot('hall', mine.x - 4, mine.y - 2, 8);
+  assert(sp, 'miejsce pod osadę');
+  const r = G.place(0, 'hall', sp.x, sp.y, w, true);
+  assert(r.bld, 'Ratusz postawiony: ' + JSON.stringify(r.err));
+  for (let i = 0; i < 240 && !r.bld.complete; i++) run(G, 1);
+  assert(r.bld.complete, 'osada ukończona');
+  eq(G.supplyCap(0), 12, 'dwie siedziby: 12 miejsc ludności');
+  for (const t of ['barracks', 'forge']) { const sp2 = G.findSpot(t, hall0.x, hall0.y, 24), rb = G.place(0, t, sp2.x, sp2.y, [], true); assert(rb.bld, t + ': ' + rb.err); rb.bld.complete = true; }
+  const fp = G.findSpot('fort', hall0.x + 6, hall0.y, 20), fort = G.place(0, 'fort', fp.x, fp.y, [], true).bld;
+  assert(fort, 'Twierdza postawiona');
+  fort.complete = true; fort.hp = fort.maxHp;
+  const enemy = G.spawn(1, G.players[1].faction + '.infantry', fort.x + 4, fort.y);
+  run(G, 6);
+  assert(enemy.hp < enemy.maxHp, 'Twierdza strzela do wroga w zasięgu');
+});
+test('pole odległości: trasa zgodna z A* (najwyżej 8% dłuższa) i liczona porcjami', () => {
+  const m = R.createWorld(R.worldDef({ template: 'karpaty', mul: 8, seed: 11, players: 2 })), w = m.w;
+  const s = m.starts[0], g = m.starts[1], gx = g.x + 2, gy = g.y + 6;
+  const job = R.fieldJob(m, [gy * w + gx]);
+  let rounds = 0; while (!job.run(5000)) rounds++;
+  assert(rounds >= 2, 'pole liczone w kilku porcjach (' + rounds + ')');
+  const pf = R.pathFromField(m, job.dist, s.x + 2, s.y + 6, 9000);
+  const pa = R.findPath(m, s.x + 2, s.y + 6, (i, j) => i === gx && j === gy, gx + 0.5, gy + 0.5, 1e9);
+  assert(pf && pa, 'obie trasy istnieją');
+  const len = (p) => p.reduce((a, q, i) => a + (i ? Math.hypot(q.x - p[i - 1].x, q.y - p[i - 1].y) : 0), 0);
+  assert(len(pf) <= len(pa) * 1.08 + 2, 'pole ' + len(pf).toFixed(1) + ' vs A* ' + len(pa).toFixed(1));
+});
+test('daleki marsz: 30 jednostek przechodzi przez mapę Epicką do celu', () => {
+  const G = worldGame({ template: 'wisla', mul: 20, ai: false }), m = G.map, a = m.starts[0], b = m.starts[1];
+  const us = []; for (let i = 0; i < 30; i++) us.push(G.spawn(0, 'rz.cavalry', a.x + 2 + (i % 6) * 0.6, a.y + 6 + Math.floor(i / 6) * 0.6));
+  G.cmd.move(us, b.x + 2, b.y + 7, false);
+  const d0 = Math.hypot(b.x - a.x, b.y - a.y);
+  for (let i = 0; i < 400 && us.filter((u) => Math.hypot(u.x - b.x - 2, u.y - b.y - 7) < 6).length < 27; i++) run(G, 1);
+  const arrived = us.filter((u) => Math.hypot(u.x - b.x - 2, u.y - b.y - 7) < 6).length;
+  assert(arrived >= 27, 'doszło ' + arrived + '/30 po ' + G.t.toFixed(0) + ' s (dystans ' + d0.toFixed(0) + ' pól)');
+});
+test('AI na dużej mapie (4 graczy, 22 min): zwiad, nowe osady, wieże, natarcia, płynna symulacja', () => {
+  const G = R.createGame({ mapDef: R.worldDef({ template: 'pogranicze', mul: 8, seed: 4242, players: 4 }), seed: 99, popLimit: 200,
+    players: Array.from({ length: 4 }, (_, i) => ({ faction: R.FACTION_ORDER[i], human: false, level: 'normal', team: i + 1 })) });
+  const t0 = Date.now();
+  let worst = 0;
+  for (let s = 0; s < 22 * 1200 && !G.over; s++) { const a = Date.now(); G.step(R.STEP); worst = Math.max(worst, Date.now() - a); }
+  const ms = (Date.now() - t0) / (G.t / R.STEP), st = G.players.map((P) => P.ai.state());
+  assert(G.players.every((P) => P.ai.big), 'tryb dużej mapy');
+  assert(st.every((x) => x.explored > 0.25), 'zwiad odkrył mapę ' + JSON.stringify(st.map((x) => x.explored.toFixed(2))));
+  assert(G.players.some((P) => G.bldsOf(P.idx).filter((b) => b.type === 'hall').length >= 2), 'ktoś założył drugą osadę');
+  assert(st.some((x) => x.towers > 0), 'wieże przy przeprawach');
+  assert(st.some((x) => x.attacks > 0), 'natarcia');
+  assert(G.t > 15 * 60, 'gra trwała co najmniej 15 min (' + (G.t / 60).toFixed(1) + ')');
+  assert(ms < 8, 'średni krok ' + ms.toFixed(2) + ' ms');
+  console.log('       średni krok ' + ms.toFixed(2) + ' ms, najgorszy ' + worst + ' ms, czas gry ' + (G.t / 60).toFixed(1) + ' min');
+});
+test('wydajność: krok symulacji z 600 walczącymi jednostkami na mapie Epickiej', () => {
+  const G = worldGame({ template: 'dzikie', mul: 20, ai: false }), m = G.map, cx = Math.floor(m.w / 2), cy = Math.floor(m.h / 2);
+  const roles = ['infantry', 'ranged', 'cavalry', 'infantry', 'artillery'];
+  for (let i = 0; i < 300; i++) { G.spawn(0, 'rz.' + roles[i % 5], cx - 12 + (i % 25) * 0.6, cy - 6 + Math.floor(i / 25) * 0.6); G.spawn(1, G.players[1].faction + '.' + roles[i % 5], cx + 12 - (i % 25) * 0.6, cy + 6 - Math.floor(i / 25) * 0.6); }
+  G.cmd.move(G.unitsOf(0), cx + 12, cy + 6, true); G.cmd.move(G.unitsOf(1), cx - 12, cy - 6, true);
+  const t0 = Date.now(); let worst = 0;
+  for (let s = 0; s < 600; s++) { const a = Date.now(); G.step(R.STEP); worst = Math.max(worst, Date.now() - a); }
+  const ms = (Date.now() - t0) / 600, lost = G.players[0].stats.lost + G.players[1].stats.lost;
+  assert(lost > 50, 'bitwa trwa (' + lost + ' poległych)');
+  assert(ms < 15, 'średni krok ' + ms.toFixed(2) + ' ms');
+  console.log('       600 jednostek: średni krok ' + ms.toFixed(2) + ' ms, najgorszy ' + worst + ' ms, poległych ' + lost + ' w 30 s');
 });
 
 console.log('\n' + passed + ' zaliczonych, ' + failed + ' nieudanych.');
