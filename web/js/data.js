@@ -189,6 +189,40 @@ var RZ = {};
     { id: 'stepy', name: 'Dzikie Pola', seed: 14885, w: 72, h: 52, forest: 0.05, river: false, rocks: 0.004, mines: 8,
       starts: [[5, -10], [5, 5], [-9, 5], [-9, -10]], lakes: [[36, 26, 4]], hills: [[24, 14, 3], [48, 38, 3]] }
   ];
+  // ---- Światy potyczek (od 0.7.0) ----
+  // Rozmiar to mnożnik powierzchni względem mapy standardowej (52x40 = 2080 pól); jednostki i budynki mają stałą skalę.
+  R.MAP_BASE_AREA = 2080;
+  R.MAP_SIZES = [
+    { id: 'std', name: 'Standardowa', mul: 1 }, { id: 's', name: 'Mała', mul: 2 }, { id: 'm', name: 'Średnia', mul: 4 },
+    { id: 'l', name: 'Duża', mul: 8 }, { id: 'xl', name: 'Ogromna', mul: 12 }, { id: 'epic', name: 'Epicka', mul: 20 }, { id: 'max', name: 'Kolosalna', mul: 25 }
+  ];
+  /* Szablony map: parametry jednego potoku generatora (map.js, R.createWorld).
+   *  forest: ułamek lądu pod lasem (płaty z polanami), groves: zagajniki, rivers: liczba rzek, bigRiver: [min, max] szerokość
+   *  pierwszej rzeki, fords: trakty przechodzą brodem zamiast mostem, lakes/marsh: ułamek jezior i bagien, mountains: ułamek gór
+   *  (grzbiety z przełęczami na traktach), hills: wzgórza, villages/ruins: gęstość wsi i ruin, gold: mnożnik odległych złóż. */
+  R.MAP_TEMPLATES = {
+    mazowsze: { name: 'Mazowieckie równiny', desc: 'Pola, zagajniki, wsie i rzeczki z brodami. Gęsta sieć traktów.', aspect: 1.35,
+      p: { forest: 0.12, forestScale: 9, groves: 0.7, rivers: 2, fords: true, fordEvery: 30, lakes: 0.008, marsh: 0.01, villages: 1.4, ruins: 0.3, gold: 1, roadLoops: 0.55 } },
+    litwa: { name: 'Puszcze litewskie', desc: 'Ogromne puszcze z polanami i jeziorami. Trakty wiodą przez las.', aspect: 1.3,
+      p: { forest: 0.55, forestScale: 13, groves: 0.3, rivers: 1, lakes: 0.05, marsh: 0.03, villages: 0.5, ruins: 0.3, gold: 0.8, goldClusters: 0.4, roadLoops: 0.3 } },
+    wisla: { name: 'Dolina Wisły', desc: 'Szeroka rzeka z mostami i brodami, łęgi i nadrzeczne wsie.', aspect: 1.3,
+      p: { forest: 0.15, groves: 0.5, rivers: 2, bigRiver: [4.5, 6], floodplain: 3.5, marsh: 0.05, lakes: 0.01, villages: 1.1, ruins: 0.4, gold: 1, fordEvery: 40, riverTrees: 0.25, roadLoops: 0.4 } },
+    dzikie: { name: 'Dzikie Pola', desc: 'Bezkresny step, kurhany i mało drewna. Raj dla jazdy.', aspect: 1.45,
+      p: { forest: 0.03, forestScale: 7, groves: 0.08, rivers: 1, fords: true, fordEvery: 26, lakes: 0.004, hills: 0.5, villages: 0.25, ruins: 0.25, gold: 0.9, goldClusters: 0.5, riverTrees: 0.35, steppeTrees: false, roadLoops: 0.2 } },
+    karpaty: { name: 'Karpackie przełęcze', desc: 'Grzbiety górskie z przełęczami, doliny i bogate złoża.', aspect: 1.3,
+      p: { mountains: 0.3, ridgeScale: 15, forest: 0.22, groves: 0.4, rivers: 1, fords: true, lakes: 0.004, villages: 0.5, ruins: 0.5, gold: 1.5, goldClusters: 0.5, roadLoops: 0.25 } },
+    polesie: { name: 'Bagna Polesia', desc: 'Bagna spowalniają wojska. Groble, rozlewiska i wyspy suchego lądu.', aspect: 1.3,
+      p: { marsh: 0.32, forest: 0.2, groves: 0.5, rivers: 2, lakes: 0.03, villages: 0.6, ruins: 0.3, gold: 1, riverTrees: 0.2, roadLoops: 0.3 } },
+    baltyk: { name: 'Wybrzeże Bałtyku', desc: 'Morze na północy, ujścia rzek, nadmorskie bory i laguny.', aspect: 1.25, coast: 0.18,
+      p: { forest: 0.22, forestScale: 10, groves: 0.4, rivers: 2, lakes: 0.015, marsh: 0.03, villages: 0.8, ruins: 0.3, gold: 1, roadLoops: 0.35 } },
+    smolensk: { name: 'Smoleńskie pogranicze', desc: 'Lasy, rzeki i ruiny warowni na spornej granicy.', aspect: 1.3,
+      p: { forest: 0.3, groves: 0.5, rivers: 2, lakes: 0.01, hills: 0.6, marsh: 0.02, villages: 0.6, ruins: 1.6, gold: 1.1, roadLoops: 0.4 } },
+    step: { name: 'Step ukraiński', desc: 'Step przecięty wielką rzeką z brodami, chutory na brzegach.', aspect: 1.45,
+      p: { forest: 0.05, groves: 0.12, rivers: 1, bigRiver: [3.5, 5], fords: true, fordEvery: 30, hills: 0.35, villages: 0.8, ruins: 0.3, gold: 0.9, riverTrees: 0.45, steppeTrees: false, roadLoops: 0.3 } },
+    pogranicze: { name: 'Pogranicze Rzeczypospolitej', desc: 'Wszystkiego po trochu: wzgórza, rzeka, lasy, wsie i ruiny.', aspect: 1.3,
+      p: { forest: 0.2, groves: 0.5, rivers: 1, lakes: 0.01, hills: 0.7, marsh: 0.02, villages: 0.8, ruins: 0.6, gold: 1, roadLoops: 0.4 } }
+  };
+  R.TEMPLATE_ORDER = ['mazowsze', 'litwa', 'wisla', 'dzikie', 'karpaty', 'polesie', 'baltyk', 'smolensk', 'step', 'pogranicze'];
   R.MAP_BY_ID = {};
   R.MAPS.concat(R.MISSION_MAPS).forEach(function (m) { R.MAP_BY_ID[m.id] = m; });
 

@@ -28,7 +28,7 @@
   }
 
   R.createGame = function (cfg) {
-    var mapDef = R.MAP_BY_ID[cfg.map] || R.MAPS[0];
+    var mapDef = cfg.mapDef || R.MAP_BY_ID[cfg.map] || R.MAPS[0];
     var map = R.createMap(mapDef);
     var G = {
       cfg: cfg, map: map, mapDef: mapDef, t: 0, nextId: 1, ents: new Map(),
@@ -1155,7 +1155,7 @@
     if (G.scenario) setupScenario(G.scenario.def);
     G.players.forEach(function (P, i) {
       var pc = cfg.players[i];
-      if (P.hadBase && !pc.human && pc.ai !== false) P.ai = R.createAI(G, i, P.level, { stance: pc.stance, firstAttack: pc.firstAttack });
+      if (P.hadBase && !pc.human && pc.ai !== false) P.ai = R.createAI(G, i, P.level, { stance: pc.stance, firstAttack: pc.firstAttack, big: LONG && !G.scenario });
     });
 
     // Startowa mgła i pierwszy przebieg.

@@ -21,6 +21,14 @@
     background: linear-gradient(#f3e8c8, #dccb9c); border: 1px solid #5a3d22; border-radius: 4px;
     box-shadow: 0 0 0 3px #c49a3c, 0 0 0 5px #3a2614, 0 0 0 6px #c49a3c, inset 0 0 60px rgba(120,84,40,.35), 0 18px 50px #000; }
   #screen-menu .panel { width: min(430px, 92vw); }
+  #screen-setup .panel { width: min(1080px, 96vw); }
+  table.players { border-collapse: collapse; margin: 4px 0 8px; }
+  table.players td { padding: 3px 10px 3px 0; color: var(--ink); font-size: 14px; }
+  .panel select, .seedrow input { font: inherit; font-size: 14px; color: var(--ink); background: #f6ecd2; border: 1px solid #8a6a3a; border-radius: 3px; padding: 3px 6px; }
+  .seedrow { align-items: center; gap: 10px; }
+  .seedrow input { width: 120px; }
+  .seedrow .note { font-size: 12px; color: #5a3d22; font-style: italic; }
+  .chip.small { padding: 4px 10px; font-size: 13px; }
   .panel h1 { margin: 0; text-align: center; color: var(--crimson); font-size: 34px; letter-spacing: 3px; text-shadow: 0 1px 0 #f8efd6; }
   .panel .sub { text-align: center; color: #5a3d22; font-style: italic; margin: 4px 0 6px; letter-spacing: 4px; text-transform: uppercase; font-size: 13px; }
   .panel .rule { height: 10px; margin: 6px auto 16px; width: 70%; background: linear-gradient(90deg, transparent, #8a6a3a 20%, #8a6a3a 80%, transparent) center/100% 1px no-repeat; position: relative; }
@@ -215,6 +223,11 @@
       <button data-act="scroll" data-arg="520">Normalne</button>
       <button data-act="scroll" data-arg="820">Szybkie</button>
     </div>
+    <h3>Pamięć podręczna terenu</h3>
+    <div class="row"><label>Limit: <select data-act="opt-cache" id="opt-cache">
+      <option value="20">20 MB (słabszy komputer)</option><option value="30" selected>30 MB (domyślnie)</option><option value="60">60 MB</option><option value="120">120 MB (płynniejsze przewijanie dużych map)</option>
+    </select></label></div>
+    <p class="note">Teren dużych map jest malowany w sektorach. Większy limit trzyma więcej gotowych sektorów i rzadziej je doczytuje.</p>
     <p class="note">Muzyka i efekty dźwiękowe nie są jeszcze zaimplementowane (zobacz KNOWN_ISSUES.md).</p>
     <div class="menu"><button data-act="go" data-arg="menu">Wstecz</button></div>
   </div>

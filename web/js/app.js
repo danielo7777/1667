@@ -162,6 +162,20 @@
   };
 
   app.setScroll = function (v) { S.scroll = v; };
+  // Klawisz Home: kamera na główną siedzibę (pierwszy Ratusz), a bez niej na pierwszy budynek lub jednostkę.
+  function goHome() {
+    if (!G || !renderer) return;
+    var b = G.bldsOf(G.me), hall = b.filter(function (x) { return x.type === 'hall'; })[0] || b[0];
+    if (hall) renderer.center(hall.x, hall.y);
+    else { var u0 = G.unitsOf(G.me)[0]; if (u0) renderer.center(u0.x, u0.y); }
+  }
+  app.goHome = goHome;
+  function centerOn(list) {
+    if (!list.length) return;
+    var x = 0, y = 0;
+    list.forEach(function (e) { x += e.x; y += e.y; });
+    renderer.center(x / list.length, y / list.length);
+  }
   app.toggleFullscreen = function () {
     if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(function () {});
     else document.exitFullscreen().catch(function () {});
@@ -183,9 +197,8 @@
     minimap = R.createMinimap(miniCanvas, G);
     S.sel = []; S.mode = null; S.buildType = null; S.drag = null; S.groups = {};
     R.UI.resetRound();
-    var hall = G.bldsOf(G.me).filter(function (b) { return b.type === 'hall'; })[0];
-    if (hall) renderer.center(hall.x, hall.y);
-    else { var u0 = G.unitsOf(G.me)[0]; if (u0) renderer.center(u0.x, u0.y); }
+    goHome();
+    if (c.intro) msg(c.intro);
     screen = 'game';
     resize();
     R.UI.showScreen('game');
@@ -313,10 +326,16 @@
       if (k.indexOf('Arrow') === 0) { S.keys[k] = true; return; }
       if (/^[0-9]$/.test(k)) {
         if (e.ctrlKey) { S.groups[k] = S.sel.slice(); msg('Zapisano grupę ' + k + '.'); }
-        else if (S.groups[k]) { S.sel = S.groups[k].filter(function (id) { var x = G.ents.get(id); return x && !x.dead; }); }
+        else if (S.groups[k]) {
+          S.sel = S.groups[k].filter(function (id) { var x = G.ents.get(id); return x && !x.dead; });
+          // dwukrotne naciśnięcie numeru grupy: kamera na oddział
+          if (S.lastGroup === k && S.t - S.lastGroupT < 0.45) centerOn(selEnts());
+          S.lastGroup = k; S.lastGroupT = S.t;
+        }
         R.UI.resetRound();
         return;
       }
+      if (k === 'Home') { e.preventDefault(); goHome(); return; }
       var lk = k.toLowerCase();
       if (k === 'Escape') { S.mode = null; S.buildType = null; S.sel = []; }
       else if (lk === 'a') { if (selOwn('unit').some(function (u) { return u.def.role !== 'worker'; })) S.mode = 'attack'; }
@@ -331,12 +350,26 @@
     window.addEventListener('keyup', function (e) { if (S.keys[e.key]) S.keys[e.key] = false; });
     window.addEventListener('blur', function () { S.keys = {}; });
     window.addEventListener('resize', resize);
+    // Minimapa: klik przenosi kamerę, przeciągnięcie przesuwa ją płynnie; prawy przycisk wydaje rozkaz marszu.
+    function miniAt(e) {
+      var r = miniCanvas.getBoundingClientRect();
+      return minimap.toTile((e.clientX - r.left) * miniCanvas.width / r.width, (e.clientY - r.top) * miniCanvas.height / r.height);
+    }
+    miniCanvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
     miniCanvas.addEventListener('mousedown', function (e) {
       if (!G || screen !== 'game') return;
-      var r = miniCanvas.getBoundingClientRect();
-      var t = minimap.toTile(e.clientX - r.left, e.clientY - r.top);
+      e.preventDefault();
+      var t = miniAt(e);
+      if (e.button === 2) {
+        var units = selOwn('unit');
+        if (units.length) { G.cmd.move(units, t.x, t.y, units.every(function (u) { return u.def.role !== 'worker'; }) && S.mode === 'attack'); renderer.ping(t.x, t.y); }
+        return;
+      }
+      S.miniDrag = true;
       renderer.center(t.x, t.y);
     });
+    window.addEventListener('mousemove', function (e) { if (S.miniDrag && G) { var t = miniAt(e); renderer.center(t.x, t.y); } });
+    window.addEventListener('mouseup', function () { S.miniDrag = false; });
   }
 
   var frameCount = 0;
@@ -356,8 +389,8 @@
       if (hudT <= 0) {
         hudT = 0.2;
         R.UI.hud(G, S, app);
-        minimap.draw(renderer);
       }
+      minimap.draw(renderer);
       if (G.over && !overShown) { overShown = true; R.UI.showOver(G, app); }
       frameCount++;
     }

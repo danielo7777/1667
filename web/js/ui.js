@@ -5,7 +5,10 @@
   var UI = R.UI = {};
   var app = null;
   var $ = function (id) { return document.getElementById(id); };
-  var setup = { faction: 'rz', map: 'mazowsze', level: 'normal', opp: 'random' };
+  // Ustawienia potyczki. mode 'world': świat z generatora (szablon, rozmiar, ziarno, 2–8 graczy);
+  // mode 'classic': trzy mapy z 0.6.0 (dwóch graczy).
+  var setup = { faction: 'rz', map: 'mazowsze', level: 'normal', opp: 'random', mode: 'world', template: 'mazowsze', size: 'm', seed: '',
+    team: 1, ais: [{ faction: 'random', level: 'normal', team: 2 }], baseDist: 'mid', forest: 1, gold: 1, pop: 200, fog: true };
   var cmdSig = '';
   var msgSig = '';
   var objSig = '';
@@ -72,6 +75,7 @@
     }
     if (name === 'over') { /* panel końcowy pokazuje się w showOver */ }
     if (name === 'setup') renderSetup();
+    if (name === 'options' && $('opt-cache')) $('opt-cache').value = String(R.terrainCacheMB || R.TERRAIN_CACHE_MB);
   };
 
   function onClick(e) {
@@ -81,9 +85,16 @@
     switch (act) {
       case 'go': UI.showScreen(arg); break;
       case 'setup-faction': setup.faction = arg; renderSetup(); break;
-      case 'setup-map': setup.map = arg; renderSetup(); break;
-      case 'setup-level': setup.level = arg; renderSetup(); break;
-      case 'setup-opp': setup.opp = arg; renderSetup(); break;
+      case 'setup-map': setup.map = arg; setup.mode = 'classic'; setup.ais = setup.ais.slice(0, 1); renderSetup(); break;
+      case 'setup-tpl': setup.template = arg; setup.mode = 'world'; renderSetup(); break;
+      case 'setup-size': setup.size = arg; renderSetup(); break;
+      case 'setup-level': setup.level = arg; setup.ais.forEach(function (a) { a.level = arg; }); renderSetup(); break;
+      case 'setup-opp': setup.opp = arg; if (setup.ais[0]) setup.ais[0].faction = arg; renderSetup(); break;
+      case 'setup-add': if (setup.mode === 'world' && setup.ais.length < 7) setup.ais.push({ faction: 'random', level: setup.level, team: arg === 'ally' ? setup.team : nextTeam() }); renderSetup(); break;
+      case 'setup-del': setup.ais.splice(parseInt(arg, 10), 1); if (!setup.ais.length) setup.ais.push({ faction: 'random', level: setup.level, team: 2 }); renderSetup(); break;
+      case 'setup-teams': teamPreset(arg); renderSetup(); break;
+      case 'setup-opt': { var kv = arg.split(':'); setup[kv[0]] = kv[0] === 'baseDist' ? kv[1] : (kv[0] === 'fog' ? kv[1] === '1' : parseFloat(kv[1])); renderSetup(); break; }
+      case 'setup-reseed': setup.seed = String(Math.floor(Math.random() * 900000) + 100000); renderSetup(); break;
       case 'start-skirmish': app.beginGame(skirmishCfg()); break;
       case 'start-mission': showBrief(arg); break;
       case 'brief-go': if (briefId !== null) app.beginGame(missionCfg(briefId)); break;
@@ -104,16 +115,45 @@
   }
 
   // ---- ustawienia potyczki i kampanii ----
+  function nextTeam() { var used = [setup.team].concat(setup.ais.map(function (a) { return a.team; })); for (var t = 1; t <= 8; t++) if (used.indexOf(t) < 0) return t; return 8; }
+  function teamPreset(kind) {
+    if (kind === 'ffa') { setup.team = 1; setup.ais.forEach(function (a, i) { a.team = i + 2; }); }
+    else if (kind === 'two') { setup.team = 1; setup.ais.forEach(function (a, i) { a.team = i % 2 === 0 ? 2 : 1; }); }
+    else if (kind === 'allvs') { setup.team = 1; setup.ais.forEach(function (a) { a.team = 2; }); }
+  }
+  // Na zmiany w listach rozwijanych i w polu ziarna (data-act jak przy przyciskach).
+  function onChange(e) {
+    var el = e.target, act = el && el.getAttribute && el.getAttribute('data-act');
+    if (!act) return;
+    var idx = parseInt(el.getAttribute('data-arg'), 10), v = el.value;
+    if (act === 'setup-pfac') setup.ais[idx].faction = v;
+    else if (act === 'setup-plev') setup.ais[idx].level = v;
+    else if (act === 'setup-pteam') { if (idx < 0) setup.team = parseInt(v, 10); else setup.ais[idx].team = parseInt(v, 10); }
+    else if (act === 'setup-seed') { setup.seed = v.replace(/[^0-9]/g, '').slice(0, 9); return; }
+    else if (act === 'opt-cache') { R.terrainCacheMB = parseInt(v, 10); try { window.localStorage.setItem('rz1667.cacheMB', v); } catch (er) { /* bez zapisu */ } return; }
+    else return;
+    renderSetup();
+  }
+  document.addEventListener('change', onChange);
+  try { var cmb = parseInt(window.localStorage.getItem('rz1667.cacheMB'), 10); if (cmb >= 8) R.terrainCacheMB = cmb; } catch (er) { /* bez zapisu */ }
   function skirmishCfg() {
     var others = R.FACTION_ORDER.filter(function (f) { return f !== setup.faction; });
-    var opp = setup.opp === 'random' ? others[Math.floor(Math.random() * others.length)] : setup.opp;
-    return {
-      map: setup.map, seed: Math.floor(Math.random() * 100000) + 1,
-      players: [
-        { faction: setup.faction, human: true },
-        { faction: opp, human: false, level: setup.level }
-      ]
-    };
+    function pick(f) { return f === 'random' ? others[Math.floor(Math.random() * others.length)] : f; }
+    var ais = setup.mode === 'world' ? setup.ais : setup.ais.slice(0, 1);
+    var players = [{ faction: setup.faction, human: true, team: setup.team }].concat(ais.map(function (a) {
+      return { faction: pick(a.faction), human: false, level: a.level, team: a.team };
+    }));
+    if (setup.mode !== 'world') {
+      players[1].team = players[1].team === players[0].team ? players[0].team + 1 : players[1].team;
+      return { map: setup.map, seed: Math.floor(Math.random() * 100000) + 1, players: players, popLimit: setup.pop, fog: setup.fog };
+    }
+    var seed = parseInt(setup.seed, 10) || Math.floor(Math.random() * 900000) + 100000;
+    var tpl = setup.template === 'random' ? R.TEMPLATE_ORDER[seed % R.TEMPLATE_ORDER.length] : setup.template;
+    var size = R.MAP_SIZES.filter(function (z) { return z.id === setup.size; })[0] || R.MAP_SIZES[2];
+    var def = R.worldDef({ template: tpl, mul: size.mul, seed: seed, players: players.length, teams: players.map(function (p) { return p.team; }),
+      baseDist: setup.baseDist, forest: setup.forest, gold: setup.gold });
+    def.name = R.MAP_TEMPLATES[tpl].name + ' (' + size.name.toLowerCase() + ', ' + def.w + '×' + def.h + ')';
+    return { mapDef: def, seed: seed, players: players, popLimit: setup.pop, fog: setup.fog, intro: 'Mapa: ' + def.name + ' · ziarno ' + seed + '.' };
   }
   // Ukończone misje zapamiętane w przeglądarce (bez blokowania kolejnych: każdą misję można zagrać).
   var DONE_KEY = 'rz1667.campaign.done';
@@ -155,27 +195,55 @@
   function renderSetup() {
     var box = $('setup-body');
     if (!box) return;
+    function chips(list, cur, act) {
+      return list.map(function (o) { return '<button class="chip' + (String(cur) === String(o[0]) ? ' on' : '') + '" data-act="' + act + '" data-arg="' + o[0] + '">' + esc(o[1]) + (o[2] ? '<small>' + esc(o[2]) + '</small>' : '') + '</button>'; }).join('');
+    }
+    function sel(act, arg, cur, opts) {
+      return '<select data-act="' + act + '" data-arg="' + arg + '">' + opts.map(function (o) { return '<option value="' + o[0] + '"' + (String(o[0]) === String(cur) ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('') + '</select>';
+    }
+    var world = setup.mode === 'world';
     var fac = R.FACTION_ORDER.map(function (f) {
       var F = R.FACTIONS[f], on = setup.faction === f ? ' on' : '';
       return '<button class="card' + on + '" data-act="setup-faction" data-arg="' + f + '">' +
         '<span class="swatch" style="background:' + F.color + ';border-color:' + F.trim + '"></span>' +
         '<b>' + esc(F.name) + '</b><small>' + esc(F.desc) + '</small></button>';
     }).join('');
-    var maps = R.MAPS.map(function (m) {
-      return '<button class="chip' + (setup.map === m.id ? ' on' : '') + '" data-act="setup-map" data-arg="' + m.id + '">' + esc(m.name) + '<small>' + esc(m.desc) + '</small></button>';
+    var tpls = R.TEMPLATE_ORDER.map(function (t) { return [t, R.MAP_TEMPLATES[t].name, R.MAP_TEMPLATES[t].desc]; }).concat([['random', 'Losowy świat', 'Szablon wybrany przez ziarno']]);
+    var tplHtml = tpls.map(function (o) { return '<button class="chip' + (world && setup.template === o[0] ? ' on' : '') + '" data-act="setup-tpl" data-arg="' + o[0] + '">' + esc(o[1]) + '<small>' + esc(o[2]) + '</small></button>'; }).join('');
+    var classic = R.MAPS.map(function (m) {
+      return '<button class="chip' + (!world && setup.map === m.id ? ' on' : '') + '" data-act="setup-map" data-arg="' + m.id + '">' + esc(m.name) + '<small>' + esc(m.desc) + '</small></button>';
     }).join('');
-    var levels = [['easy', 'Łatwy'], ['normal', 'Normalny'], ['hard', 'Trudny']].map(function (l) {
-      return '<button class="chip' + (setup.level === l[0] ? ' on' : '') + '" data-act="setup-level" data-arg="' + l[0] + '">' + l[1] + '</button>';
-    }).join('');
-    var opps = [['random', 'Losowy']].concat(R.FACTION_ORDER.map(function (f) { return [f, R.FACTIONS[f].name]; }));
-    var oppHtml = opps.map(function (o) {
-      return '<button class="chip' + (setup.opp === o[0] ? ' on' : '') + '" data-act="setup-opp" data-arg="' + o[0] + '">' + esc(o[1]) + '</button>';
-    }).join('');
+    var sizes = R.MAP_SIZES.map(function (z) {
+      var area = R.MAP_BASE_AREA * z.mul;
+      return [z.id, z.name, '×' + z.mul + ' · ~' + Math.round(area / 100) / 10 + ' tys. pól'];
+    });
+    var levels = [['easy', 'Łatwy'], ['normal', 'Normalny'], ['hard', 'Trudny']];
+    var facOpts = [['random', 'Losowa frakcja']].concat(R.FACTION_ORDER.map(function (f) { return [f, R.FACTIONS[f].name]; }));
+    var teamOpts = [1, 2, 3, 4, 5, 6, 7, 8].map(function (t) { return [t, 'Drużyna ' + t]; });
+    var ais = world ? setup.ais : setup.ais.slice(0, 1);
+    var rows = '<tr><td><b>Ty</b></td><td>' + esc(R.FACTIONS[setup.faction].name) + '</td><td>—</td><td>' + sel('setup-pteam', -1, setup.team, teamOpts) + '</td><td></td></tr>' +
+      ais.map(function (a, i) {
+        var ally = a.team === setup.team;
+        return '<tr><td>' + (ally ? 'Sojusznik' : 'Przeciwnik') + ' ' + (i + 1) + '</td><td>' + sel('setup-pfac', i, a.faction, facOpts) + '</td><td>' + sel('setup-plev', i, a.level, levels) + '</td><td>' + sel('setup-pteam', i, a.team, teamOpts) + '</td><td>' +
+          (ais.length > 1 ? '<button class="chip small" data-act="setup-del" data-arg="' + i + '">Usuń</button>' : '') + '</td></tr>';
+      }).join('');
+    var nPl = 1 + ais.length;
     box.innerHTML =
       '<h3>Frakcja gracza</h3><div class="cards">' + fac + '</div>' +
-      '<h3>Mapa</h3><div class="row">' + maps + '</div>' +
-      '<h3>Przeciwnik komputerowy</h3><div class="row">' + oppHtml + '</div>' +
-      '<h3>Poziom AI</h3><div class="row">' + levels + '</div>';
+      '<h3>Świat (generowany z ziarna)</h3><div class="row">' + tplHtml + '</div>' +
+      (world ? '<h3>Rozmiar świata</h3><div class="row">' + chips(sizes, setup.size, 'setup-size') + '</div>' +
+        '<div class="row seedrow"><label>Ziarno mapy: <input type="text" inputmode="numeric" data-act="setup-seed" value="' + esc(setup.seed) + '" placeholder="losowe"></label> <button class="chip small" data-act="setup-reseed">Losuj ziarno</button>' +
+        '<span class="note">Ta sama liczba daje ten sam świat. Puste pole: nowy świat przy każdej bitwie.</span></div>' : '') +
+      '<h3>Mapy klasyczne (2 graczy)</h3><div class="row">' + classic + '</div>' +
+      '<h3>Gracze (' + nPl + ' z 8)</h3><table class="players">' + rows + '</table>' +
+      (world ? '<div class="row"><button class="chip small" data-act="setup-add" data-arg="enemy"' + (nPl >= 8 ? ' disabled' : '') + '>+ przeciwnik</button><button class="chip small" data-act="setup-add" data-arg="ally"' + (nPl >= 8 ? ' disabled' : '') + '>+ sojusznik</button>' +
+        '<button class="chip small" data-act="setup-teams" data-arg="ffa">Każdy na każdego</button><button class="chip small" data-act="setup-teams" data-arg="two">Dwie drużyny</button><button class="chip small" data-act="setup-teams" data-arg="allvs">Wszyscy przeciw tobie</button></div>' : '') +
+      '<h3>Poziom AI (wszystkich)</h3><div class="row">' + chips(levels, setup.level, 'setup-level') + '</div>' +
+      (world ? '<h3>Odległość między bazami</h3><div class="row">' + chips([['baseDist:near', 'Bliska'], ['baseDist:mid', 'Średnia'], ['baseDist:far', 'Daleka']], 'baseDist:' + setup.baseDist, 'setup-opt') + '</div>' +
+        '<h3>Lasy i złoto</h3><div class="row">' + chips([['forest:0.6', 'Rzadkie lasy'], ['forest:1', 'Zwykłe lasy'], ['forest:1.5', 'Gęste lasy']], 'forest:' + setup.forest, 'setup-opt') +
+        chips([['gold:0.6', 'Mało złota'], ['gold:1', 'Zwykle złota'], ['gold:1.6', 'Dużo złota']], 'gold:' + setup.gold, 'setup-opt') + '</div>' : '') +
+      '<h3>Limit ludności na gracza</h3><div class="row">' + chips([['pop:100', '100'], ['pop:200', '200'], ['pop:300', '300'], ['pop:500', '500']], 'pop:' + setup.pop, 'setup-opt') + '</div>' +
+      '<h3>Mgła wojny</h3><div class="row">' + chips([['fog:1', 'Włączona'], ['fog:0', 'Wyłączona (cała mapa odkryta)']], 'fog:' + (setup.fog ? 1 : 0), 'setup-opt') + '</div>';
   }
 
   function renderCampaign() {

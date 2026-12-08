@@ -83,6 +83,14 @@
     A.terrainSteps(G).forEach(function (f) { jobs.push(f); });
     for (s = 0; s < 4; s++) for (v = 0; v < 3; v++) (function (s2, v2) { jobs.push(function () { A.tree(s2, v2); }); })(s, v);
     jobs.push(function () { for (var k = 0; k < 5; k++) A.rock(k); A.mine(); A.stump(); A.waterPattern(); });
+    // rekwizyty świata (wsie, ruiny): wypalane z góry, żeby pierwsze pojawienie się nie przycinało gry
+    var seenProp = {};
+    (G.map.props || []).forEach(function (pr) {
+      var key = pr.kind + '|' + (pr.seed || 0) + '|' + !!pr.ruin;
+      if (seenProp[key]) return;
+      seenProp[key] = 1;
+      jobs.push(function () { if (pr.ruin && (pr.kind === 'castle' || pr.kind === 'church')) A.ruin(pr.kind, pr.seed || 0); else A.decor(pr.kind, pr.seed || 0); });
+    });
     [2, 3, 4].forEach(function (sz) { jobs.push(function () { A.yard(sz); for (var st = 0; st < 3; st++) A.site(sz, st); }); });
     G.players.forEach(function (P, i) {
       Object.keys(R.BUILDINGS).forEach(function (t) {
@@ -114,7 +122,8 @@
     var map = G.map, MW = map.w, MH = map.h, Mg = A.MARG;
     var terr = A.terrain(G), ox = terr.ox, oy = terr.oy, teams = A.teams(G);
     var dpr = 1, W = canvas.width, Hc = canvas.height;
-    var cx = MW / 2, cy = MH / 2, k = K0;
+    var cx = MW / 2, cy = MH / 2, k = K0, kT = K0, zAnchor = null;
+    var kMin = MW * MH > 5000 ? 0.5 : K_MIN;              // na dużych mapach można oddalić widok bardziej
     var animT = 0, lastT = 0, shown = 0, frameMs = 0;
     var ust = new Map(), corpses = [], parts = [], pings = [], scorch = [], stumps = [], seenFx = new WeakSet(), knownTrees = new Map();
     var prng = R.rng(987654321);                          // losowość efektów (poza symulacją)
@@ -352,8 +361,8 @@
       for (r2 = dr.r0; r2 <= dr.r1; r2++) for (c2 = dr.c0; c2 <= dr.c1; c2++) decB[r2 * BCOLS + c2].forEach(function (d) {
         p = toScreen(d.x, d.y, 0);
         if (p[0] < -360 * k || p[0] > W + 360 * k || p[1] < -80 * k || p[1] > Hc + 380 * k) return;
-        var spr = d.kind === 'rock' ? A.rock(d.v) : (d.kind === 'tree' ? A.tree(d.v.sp, d.v.seed) : A.decor(d.v, d.seed));
-        if (d.kind === 'tree' || d.kind === 'mark' || (d.kind === 'prop' && d.ruin)) spr = dimmed(spr);
+        var spr = d.kind === 'rock' ? A.rock(d.v) : (d.kind === 'tree' ? A.tree(d.v.sp, d.v.seed) : (d.kind === 'prop' && d.ruin && (d.v === 'castle' || d.v === 'church') ? A.ruin(d.v, d.seed) : A.decor(d.v, d.seed)));
+        if (d.kind === 'tree' || d.kind === 'mark' || (d.kind === 'prop' && d.ruin && d.v !== 'castle' && d.v !== 'church')) spr = dimmed(spr);
         push(out, { kind: 'decor', spr: spr, sx: p[0], sy: p[1], s: d.s || 1, depth: d.x + d.y, rank: 0, mark: d.kind === 'mark' });
       });
       out.sort(function (a, b) { return (a.depth - b.depth) || (a.rank - b.rank); });
@@ -587,13 +596,20 @@
     function center(tx, ty) { cx = tx; cy = ty; clampFocus(); }
     function panPx(dx, dy) { var f = focusIso(), w = unIso(f[0] - dx / k, f[1] - dy / k); cx = w.x; cy = w.y; clampFocus(); }
     // Zoom wokół punktu ekranu (sx, sy): to, co pod kursorem, zostaje pod kursorem.
-    function zoom(deltaY, sx, sy) {
-      var before = sx === undefined ? null : worldOf(sx, sy);
-      k = clamp(k * Math.exp(-deltaY * 0.0012), K_MIN, K_MAX);
-      if (before) { var after = worldOf(sx, sy); cx += before.x - after.x; cy += before.y - after.y; clampFocus(); }
+    // Kółko myszy ustawia cel przybliżenia; draw() dochodzi do niego płynnie, trzymając punkt pod kursorem.
+    function zoom(deltaY, sx, sy, instant) {
+      kT = clamp(kT * Math.exp(-deltaY * 0.0012), kMin, K_MAX);
+      zAnchor = sx === undefined ? null : { sx: sx, sy: sy };
+      if (instant || sx === undefined) zoomStep(1);
+    }
+    function zoomStep(f) {
+      if (Math.abs(kT - k) < 1e-4) { k = kT; return; }
+      var before = zAnchor ? worldOf(zAnchor.sx, zAnchor.sy) : null;
+      k = Math.abs(kT - k) < 0.002 ? kT : k + (kT - k) * f;
+      if (before) { var after = worldOf(zAnchor.sx, zAnchor.sy); cx += before.x - after.x; cy += before.y - after.y; clampFocus(); }
     }
     function resize(w, h, ratio) { W = w; Hc = h; dpr = ratio || 1; wpat = null; }
-    function focus() { return { x: cx, y: cy, zoom: k }; }
+    function focus() { return { x: cx, y: cy, zoom: k, zoomTarget: kT, zoomMin: kMin }; }
 
     // ---- wskazywanie ----
     function hitUnit(it, px, py) {
@@ -626,6 +642,7 @@
       v = v || {};
       var t0 = performance.now(), t = v.t || 0, sel = new Set(v.sel || []), dt = clamp(t - lastT, 0, 0.1);
       animT = t; lastT = t;
+      if (kT !== k) zoomStep(Math.min(1, dt * 14));
       A.syncLeft = 1;
       setScreen();
       ctx.fillStyle = VOID; ctx.fillRect(0, 0, W, Hc);

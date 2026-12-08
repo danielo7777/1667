@@ -43,6 +43,33 @@
   A.mine = function () { return memo('mine', function () { return sprite(B.render(X.mine(), { q: A.Q, ss: 2 })); }); };
   A.rock = function (v) { return memo('r|' + v, function () { return sprite(B.render(X.rock(v), { q: A.Q, ss: 2 })); }); };
   A.decor = function (kind, seed) { return memo('d|' + kind + '|' + seed, function () { return sprite(B.render(X.decor(kind, seed), { q: kind === 'castle' || kind === 'church' ? 1.25 : A.Q, ss: 2 })); }); };
+  // Ruina rekwizytu (zamek, kościół): zawalone dachy i wieże (postrzępiona linia, powyżej której obraz znika),
+  // przyciemnienie sadzą i mchem. Bez nowego modelu: przeróbka gotowego sprite'u.
+  A.ruin = function (kind, seed) {
+    return memo('ruin|' + kind + '|' + seed, function () {
+      var s = A.decor(kind, seed), W = s.w, H = s.h, c = document.createElement('canvas'); c.width = W; c.height = H;
+      var g = c.getContext('2d'), rnd = R.rng(911 + (seed | 0) * 31 + kind.length);
+      g.drawImage(s.c, s.x, s.y, W, H, 0, 0, W, H);
+      var img = g.getImageData(0, 0, W, H), D = img.data, jag = 0, x, y, o;
+      // każda kolumna sylwetki traci górę: dachy, szczyty wież i blanki; głębokość postrzępiona
+      for (x = 0; x < W; x++) {
+        if (x % 3 === 0) jag = jag * 0.6 + (rnd() - 0.5) * 0.9 + (rnd() < 0.08 ? 0.8 : 0);
+        var top = -1;
+        for (y = 0; y < s.ay; y++) if (D[(y * W + x) * 4 + 3] > 60) { top = y; break; }
+        if (top < 0) continue;
+        var depth = Math.min((s.ay - top) * 0.46, 70 * s.q / 1.5) * clamp(0.75 + jag * 0.5, 0.25, 1.4);
+        for (y = top; y < top + depth; y++) D[(y * W + x) * 4 + 3] = 0;
+      }
+      // sadza, mech i wyblakłe kolory
+      for (o = 0; o < D.length; o += 4) {
+        if (!D[o + 3]) continue;
+        var gr = D[o] * 0.3 + D[o + 1] * 0.59 + D[o + 2] * 0.11;
+        D[o] = (D[o] * 0.5 + gr * 0.5) * 0.68; D[o + 1] = (D[o + 1] * 0.5 + gr * 0.5) * 0.72; D[o + 2] = (D[o + 2] * 0.5 + gr * 0.5) * 0.66;
+      }
+      g.putImageData(img, 0, 0);
+      return { c: c, x: 0, y: 0, w: W, h: H, ax: s.ax, ay: s.ay, q: s.q };
+    });
+  };
   // Gatunek i wariant drzewa dla kafelka: bory iglaste i lasy liściaste układają się w płaty.
   A.treeFor = function (tx, ty) {
     var n = B.fbm2(tx / 9 + 3.1, ty / 9 + 7.7, 2), hh = R.hash(tx, ty, 3), sp;
@@ -239,6 +266,7 @@
           if (!out && t === T.GRASS && B.fbm2(i / 7 + 11, j / 7 + 5, 2) > 0.67) F[q + 4] = 1;
         }
       }
+      if (map.crop) for (j = 0; j < h; j++) for (i = 0; i < w; i++) if (map.crop[j * w + i] && map.terrain[j * w + i] === T.GRASS) F[fi(i, j) + 4] = 1;
       if (map.road) for (j = 0; j < h; j++) for (i = 0; i < w; i++) if (map.road[j * w + i]) { var qr = fi(i, j); F[qr] = Math.max(F[qr], 0.8); F[qr + 4] = 0; }
       marks.forEach(function (mk) {
         if (F[fi(Math.floor(mk.x), Math.floor(mk.y)) + 1] > 0) { mk.x += mk.y < 0 || mk.y > h ? 6 : 0; mk.y += mk.x < 0 || mk.x > w ? 6 : 0; }
