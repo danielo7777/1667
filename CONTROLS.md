@@ -28,13 +28,16 @@ Prawy przycisk działa kontekstowo, w zależności od tego, co jest pod kursorem
 | `Esc` | Anuluje tryb budowy lub ataku i czyści zaznaczenie |
 | `0`–`9` | Przywołuje zapisaną grupę |
 | `Ctrl` + `0`–`9` | Zapisuje zaznaczenie jako grupę |
+| `0`–`9` dwa razy szybko | Przywołuje grupę i ustawia na niej kamerę |
+| `Home` | Ustawia kamerę na głównej siedzibie (pierwszym Ratuszu) |
 | `Spacja` | Ustawia kamerę na pierwszej zaznaczonej jednostce |
 | Strzałki | Przesuwają widok po mapie |
 
 Widok przesuwa się też, gdy kursor jest przy krawędzi ekranu. Szybkość ustawiasz w Opcjach (wolne, normalne, szybkie). Jest liczona w pikselach ekranu na sekundę, więc przybliżenie nie zmienia tempa ruchu na ekranie.
 
 ## Widok izometryczny
-- **Kółko myszy**: przybliża i oddala widok w zakresie od 0,6× do 1,5×. Punkt pod kursorem zostaje pod kursorem. Widok nie obraca się.
+- **Kółko myszy**: płynnie przybliża i oddala widok w zakresie od 0,6× do 1,5× (na mapach od rozmiaru Średnia od 0,5×). Punkt pod kursorem zostaje pod kursorem. Widok nie obraca się.
+- **Minimapa**: klik przenosi kamerę w to miejsce świata, przeciągnięcie przesuwa ją płynnie, prawy przycisk wysyła zaznaczone jednostki w to miejsce. Biały zarys pokazuje aktualny kadr.
 - **Klik**: wybiera jednostkę lub budynek pod kursorem. Dla jednostek liczy się prostokąt wokół sylwetki, dla budynków i zasobów zajęte kafelki albo kształt rysunku.
 - **Barwy graczy**: jednostki noszą stroje w barwie gracza, a budynki mają jego chorągwie, okiennice i drzwi. Gdy obaj gracze mają tę samą frakcję, drugi dostaje barwę zastępczą.
 - **Zaznaczenie**: jasny pierścień pod własną jednostką lub obrys własnego budynku, czerwony dla wrogich. Zaznaczony budynek pokazuje punkt zbiórki chorągiewką.

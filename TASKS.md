@@ -9,11 +9,9 @@ Kolejność według wartości dla gracza. Zaznaczone ukończone zadania są w PR
 - [ ] Sprawdzenie w Firefox i Safari.
 
 ## Średni priorytet
-- [ ] Pozostałe 3 mapy z listy projektu (obecnie 3 mapy).
 - [ ] Pełna rozpiska jednostek i technologii z projektu (obecnie uproszczona, patrz FACTIONS.md).
 - [ ] Zapis i wczytanie gry.
-- [ ] Mgła wojny dla AI (obecnie AI widzi całą mapę).
-- [ ] Kościół i zamek jako budynki gracza: dziś stoją tylko w krajobrazie za granicą mapy. Jako budynki wymagają kosztu, roli i zmian w AI.
+- [ ] Mgła wojny dla AI także na mapach klasycznych i w misjach (na dużych mapach AI atakuje tylko odkryte budynki).
 - [ ] Sprawdzić trudność misji 2–13 na graczach (dziś ustawiona na podstawie bota).
 - [ ] Rozsuwanie jednostek także w ruchu (dziś tylko bezczynnych).
 - [ ] Wypalanie sprite'ów w Web Workerze, żeby start rozgrywki nie blokował strony na 2–3 s.
@@ -22,5 +20,9 @@ Kolejność według wartości dla gracza. Zaznaczone ukończone zadania są w PR
 ## Niski priorytet
 - [ ] Dźwięk i muzyka.
 - [ ] Ekrany opcji z regulacją głośności i klawiszy.
-- [ ] Dodatkowe rodzaje budynków obronnych.
+- [ ] Mury i palisady (dziś obrona to wieże, tabory i Twierdza).
+- [ ] Pomiar FPS na komputerze z kartą graficzną (mapa Epicka, bitwa 400+ jednostek, oddalenie 0,5).
+- [ ] Generowanie świata i wypalanie sprite'ów w Web Workerze (start mapy Kolosalnej bez blokowania strony).
+- [ ] Szyk marszowy wojsk na dalekich trasach.
+- [ ] Przeniesienie misji kampanii na nowe światy (decyzja z 0.7.0: misje zachowały mapy z 0.6.0).
 - [ ] Wsparcie dotyku.

@@ -4,7 +4,8 @@ Strategia czasu rzeczywistego w klimacie XVII-wiecznej Rzeczypospolitej. Gra pow
 
 ## Stan projektu (przeczytaj najpierw)
 
-- **Wersja przeglądarkowa: grywalna.** Potyczka (4 frakcje, 3 mapy, 3 poziomy AI) oraz misja 1 kampanii.
+- **Wersja przeglądarkowa: grywalna.** Potyczka na 10 typach światów z generatora w 7 rozmiarach (do ×25 powierzchni, ok. 52 tys. pól), dla 2–8 graczy z drużynami, plus 3 mapy klasyczne; 4 frakcje, 3 poziomy AI.
+- **Duże światy (0.7.0)**: rzeki z mostami i brodami, przełęcze, bagna, wybrzeże, trakty handlowe, wsie i ruiny, kolejne osady i twierdze, AI ze zwiadem i ekspansją. Szczegóły w [WORLDS.md](WORLDS.md).
 - **Wersja desktopowa na silniku Stratagus: nie została zbudowana.** Brakowało bibliotek SDL2 i Lua w środowisku, w którym powstał kod, a instalacja pakietów była tam zablokowana. Szczegóły w [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
 - **Dwie kampanie, 13 misji, wszystkie grywalne.** „Popiół i korona” (8 misji): samouczek, eskorta konwoju, zdobycie brodu, szarża husarii, obrona osady, oblężenie twierdzy, finał. „Kresy w ogniu” (5 misji na nowych mapach): uwalnianie jeńców, obrona przełęczy, eskorta posła bez bazy, wyścig o złoto z limitem czasu, bitwa u boku sojusznika AI. Szczegóły w [CAMPAIGN.md](CAMPAIGN.md).
 
@@ -23,7 +24,7 @@ Sterowanie: [CONTROLS.md](CONTROLS.md).
 scripts/run_tests.sh
 ```
 
-Uruchamia składnię modułów, 46 testów logiki w Node (w tym wygrywalność każdej misji) oraz test E2E w headless Google Chrome (52 sprawdzenia, kliknięcia i klawisze przez protokół DevTools). Wyniki i to, czego testy nie obejmują: [TEST_REPORT.md](TEST_REPORT.md).
+Uruchamia składnię modułów, 61 testów logiki w Node (w tym wygrywalność każdej misji, identyczność przebiegu misji z 0.6.0, generator światów, AI dużych map i wydajność) oraz test E2E w headless Google Chrome (68 sprawdzeń, kliknięcia i klawisze przez protokół DevTools). Wyniki i to, czego testy nie obejmują: [TEST_REPORT.md](TEST_REPORT.md).
 
 ## Struktura repozytorium
 
@@ -52,6 +53,7 @@ Uruchamia składnię modułów, 46 testów logiki w Node (w tym wygrywalność k
 - [FACTIONS.md](FACTIONS.md): frakcje i jednostki
 - [BUILDINGS.md](BUILDINGS.md): budynki i technologie
 - [CAMPAIGN.md](CAMPAIGN.md): kampania i misje
+- [WORLDS.md](WORLDS.md): światy, rozmiary map, AI dużych map i silnik
 - [TEST_REPORT.md](TEST_REPORT.md): wyniki testów
 - [KNOWN_ISSUES.md](KNOWN_ISSUES.md): znane ograniczenia i blokery
 - [PROGRESS.md](PROGRESS.md), [TASKS.md](TASKS.md): stan prac i plan

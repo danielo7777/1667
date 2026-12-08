@@ -276,11 +276,19 @@
     // Wojsko na dużej mapie: obrona osad, zwiadowca, patrole przy przeprawach, zbiórka i natarcie z flanki.
     function bigCommand(blds, army, hall, halls) {
       var idleOf = function (list) { return list.filter(function (u) { return u.order.type === 'idle'; }); };
-      // 1. obrona każdej osady
+      // 0. smycz: poza natarciem nikt nie goni wroga dalej niż ~28 pól od własnych osad (pościg za zwiadowcami)
+      var homes = halls.length ? halls : blds;
+      function homeDist(u) { var d = 1e9; homes.forEach(function (b) { d = Math.min(d, Math.hypot(u.x - b.x, u.y - b.y)); }); return d; }
+      var rp0 = { x: hall.x + (G.map.w / 2 - hall.x) * 0.08, y: hall.y + (G.map.h / 2 - hall.y) * 0.08 + 4 };
+      army.forEach(function (u) {
+        if (u === scout || (attack && attack.phase !== 'gather')) return;
+        if ((u.order.type === 'attack' || u.order.type === 'amove') && homeDist(u) > 28) G.cmd.move([u], rp0.x, rp0.y, false);
+      });
+      // 1. obrona każdej osady (tylko wojsko w pobliżu tej osady)
       for (var h = 0; h < halls.length; h++) {
         var th = G.nearestEnemyUnit(owner, halls[h].x, halls[h].y, 14);
         if (th) {
-          var near = army.filter(function (u) { return Math.hypot(u.x - th.x, u.y - th.y) < 40 && (u.order.type === 'idle' || u.order.type === 'amove' || u.order.type === 'move'); });
+          var hh0 = halls[h], near = army.filter(function (u) { return u !== scout && Math.hypot(u.x - hh0.x, u.y - hh0.y) < 30 && (u.order.type === 'idle' || u.order.type === 'amove' || u.order.type === 'move'); });
           if (near.length) G.cmd.move(near, th.x, th.y, true);
           if (attack && attack.phase === 'gather') attack = null;
           return;
@@ -299,6 +307,7 @@
         if (!goal) goal = unexploredNear(scout.x, scout.y);
         if (goal) { scoutGoal = goal; G.cmd.move([scout], goal.x, goal.y, false); }
       }
+      if (scout) { scout.hold = true; if (scout.order.type === 'attack') { var sg2 = scoutGoal || unexploredNear(scout.x, scout.y); if (sg2) G.cmd.move([scout], sg2.x, sg2.y, false); scout.hold = true; } }
       var force = army.filter(function (u) { return u !== scout; });
       // 3. patrole: 3 jednostki krążą między osadami i przeprawami (od 6. minuty, gdy armia jest liczna)
       patrol = patrol.filter(function (u) { return !u.dead && G.ents.has(u.id); });

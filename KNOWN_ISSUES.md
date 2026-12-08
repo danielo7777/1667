@@ -30,7 +30,7 @@ Zależy od punktu 1.
 - **Animacje**: marsz, atak, praca i śmierć. Brak animacji bezczynności i osobnych animacji ładowania broni.
 - **Zniszczony budynek znika** w dymie i zostawia wypalony ślad, bez gruzów.
 - **Przeglądarka bez Canvas 2D** nie uruchomi bitwy: pojawi się komunikat w menu. Tej ścieżki nie sprawdzono.
-- **Czas na prawdziwym sprzęcie nie jest zmierzony.** Pomiary z headless Chrome są w TEST_REPORT.md.
+- **Płynność na prawdziwym sprzęcie nie jest zmierzona.** Środowisko testowe nie ma karty graficznej: Chrome rasteryzuje programowo, więc liczby klatek w TEST_REPORT.md to najgorszy przypadek. Czas pracy JavaScriptu na klatkę (12–14 ms przy bitwie 400 jednostek w 1920×1080) jest zmierzony osobno. Cel 60 FPS na typowym komputerze nie został potwierdzony pomiarem.
 
 ## Ograniczenia gry
 
@@ -39,11 +39,15 @@ Zależy od punktu 1.
 - **Misja 9 (Jasyr)**: jeńcy uwolnieni podczas walki przy obozie mogą zginąć od pocisków, zanim się wycofają. Najpierw trzeba rozbić straż i wieżę.
 - **Wozy kupieckie** jadą najkrótszą drogą, nie zawsze środkiem traktu.
 - **Postęp kampanii** zapisuje się w pamięci przeglądarki; w trybie prywatnym lub po wyczyszczeniu danych znaczniki ukończenia znikają.
-- **Mapy**: 3 zamiast 6 z planu.
+- **Mapy**: 10 typów światów z generatora i 3 mapy klasyczne. Misje mają własne mapy z 0.6.0 (bez zmian).
+- **Generowanie świata** zajmuje do ok. 2,5 s dla mapy Kolosalnej i blokuje na ten czas stronę (przed paskiem postępu). Start mapy Kolosalnej z 8 graczami trwa ok. 10 s (wypalanie budynków w 8 barwach).
+- **Sektor terenu maluje się ok. 23–27 ms** (headless Chrome). Przy szybkim przewijaniu po dużej mapie przez chwilę widać rozmyty podgląd, zanim sektor się domaluje.
+- **AI na dużych mapach** zna położenie startowe wrogów (jak w klasycznych RTS-ach), ale atakuje tylko budynki, które zobaczyło. Nie widzi jednak mgły wojny w sensie technicznym: sprawdza, czy jego jednostki były blisko.
+- **Wojska w natarciu idą wspólnym polem odległości**, ale nie trzymają szyku: rozciągają się w kolumnę.
 - **Rozpiska jednostek uproszczona**: brak części wariantów z planu (np. smoka i pikiniera). Kilka jednostek ma jedną wersję zamiast kilku. Szczegóły w FACTIONS.md.
 - **Brak dźwięku i muzyki**.
 - **Brak zapisu i wczytania gry**.
-- **AI widzi całą mapę**: nie działa na nim mgła wojny.
+- **AI na mapach klasycznych i w misjach widzi całą mapę** (jak w 0.6.0). Na dużych mapach atakuje tylko to, co odkrył zwiad.
 - **Jednostki w ruchu i w walce mogą się nakładać.** Rozsuwają się tylko bezczynne (od wersji 0.5.0).
 - **Balans jest wstępny**. Na trudnym poziomie niebroniona baza przegrywa po kilku minutach. W jednym przebiegu testowym Ratusz padł po 4 min 37 s.
 

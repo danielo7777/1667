@@ -1,3 +1,36 @@
+# Wydanie 0.7.0-web (duże światy)
+
+## Światy i mapy
+- **Siedem rozmiarów potyczki**: Standardowa (×1), Mała (×2), Średnia (×4), Duża (×8), Ogromna (×12), Epicka (×20) i Kolosalna (×25, ok. 52 tys. pól). Mnożnik dotyczy powierzchni świata; jednostki i budynki mają stałą skalę.
+- **10 typów map z generatora z ziarnem**: Mazowieckie równiny, Puszcze litewskie, Dolina Wisły, Dzikie Pola, Karpackie przełęcze, Bagna Polesia, Wybrzeże Bałtyku, Smoleńskie pogranicze, Step ukraiński, Pogranicze Rzeczypospolitej, oraz losowy świat. Ta sama liczba ziarna daje ten sam świat.
+- **Nowy teren**: rzeki z mostami i brodami, przełęcze w grzbietach górskich, bagna (55% szybkości), morze, jeziora, trakty handlowe (125% szybkości), opuszczone wsie, ruiny zamków i kościołów, miejsca pod osady, odległe złoża. Wszystkie bazy i złoża są połączone lądem.
+- Trzy mapy klasyczne z 0.6.0 zostały. **Misje 1–13 mają swoje dotychczasowe mapy** i przebiegają identycznie jak w 0.6.0 (sprawdza to test regresji).
+
+## Rozgrywka
+- **Kolejne osady**: Ratusz w menu budowy (350 drewna, 200 zł).
+- **Twierdza**: nowy budynek obronny (zamek z działami, wymaga Kuźni).
+- **Potyczka**: 2–8 graczy, frakcja, poziom AI i drużyna dla każdego, gotowe układy drużyn, odległość baz, gęstość lasów i złota, limit ludności 100/200/300/500, mgła wojny włączona lub wyłączona.
+- **AI na dużych mapach**: zwiad i pamięć odkrytych budynków, kolejne osady, wieże przy przeprawach i przełęczach, patrole, natarcia w fazach (zbiórka, flanka, uderzenie), smycz w pościgu, pierwsze natarcie zależne od rozmiaru mapy (Normalne AI na mapie Epickiej po ok. 17 min).
+
+## Kamera
+- Płynny zoom (do 0,5× na dużych mapach), klawisz **Home** (główna siedziba), **dwa razy numer grupy** (kamera na oddział), minimapa: klik, przeciąganie i rozkaz marszu prawym przyciskiem, zarys kadru.
+
+## Silnik
+- Teren w sektorach 512×256 px malowanych na żądanie, z pamięcią podręczną LRU (domyślnie 30 MB, zmiana w Opcjach), kopiami połówkowymi przy oddaleniu i podglądem 1/8 zamiast brakującego sektora. Nie ma płótna wielkości mapy.
+- Kubełki przestrzenne dla ozdób i zasobów, siatki jednostek i zasobów w symulacji, zbiór obiektów dynamicznych bez drzew.
+- Pola odległości liczone porcjami dla dalekich marszów grup, współdzielone bufory A*, etykiety spójnych obszarów, budżet węzłów A* na krok.
+- Mgła i minimapa: praca tylko w kadrze i tylko przy zmianach.
+
+## Jakość
+- 61 testów logiki w Node, w tym: identyczność przebiegu misji 1–13 z 0.6.0, wygrana bota we wszystkich 13 misjach, generator (10 typów × 3 rozmiary), 2–8 graczy, bagno i trakty, limit ludności, osady i Twierdza, pola odległości, marsz przez mapę Epicką, AI 4 graczy przez 22 min, bitwa 600 jednostek.
+- 68 sprawdzeń E2E w headless Chrome, w tym świat Epicki, sektory i limit pamięci, Home, grupy, minimapa, płynny zoom.
+- Pomiary wydajności: TEST_REPORT.md.
+
+## Czego w tym wydaniu nie ma
+- Pomiaru FPS na komputerze z kartą graficzną (środowisko testowe rasteryzuje programowo).
+- Przeniesienia misji na nowe światy (decyzja: misje zachowały mapy).
+- Murów i palisad, szyku marszowego, generowania w Web Workerze.
+
 # Wydanie 0.6.0-web (druga kampania: KRESY W OGNIU)
 
 ## Nowe misje i mapy

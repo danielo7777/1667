@@ -8,6 +8,12 @@
 - AI używa wyłącznie publicznego API (`G.cmd.*`, `G.place`, `G.trainUnit`, `G.research`, `G.findSpot`, `G.nearestRes`, `G.nearestEnemyUnit`). Nie zaglądaj do wewnętrznych tablic silnika z AI.
 - Renderer nie zmienia stanu gry. Wszystkie zmiany idą przez `G.cmd.*` albo funkcje silnika.
 
+## Duże mapy (od 0.7.0)
+- Mapy powyżej 5000 pól (`LONG` w `game.js`, `big` w AI) włączają: rzadsze przeliczanie długich tras, pola odległości, budżet węzłów A*, rozłożone skanowanie wrogów i AI dużych map. Mapy kampanii i klasyczne są mniejsze i muszą działać dokładnie jak w 0.6.0.
+- `tests/fixtures/missions_060_trace.json` to ślady przebiegu misji z 0.6.0. Test regresji porównuje je bit w bit. Zmiana, która je psuje, zmienia zachowanie kampanii: trzeba to świadomie uzasadnić.
+- Pętle po obiektach w gorących miejscach używają `G.dyn` (jednostki i budynki, bez drzew) albo siatek przestrzennych, nie `G.ents`. Remisy rozstrzyga niższy id (tak jak pełny przegląd).
+- Teren nie jest jednym płótnem: `A.terrain(G).paint(c, r)` maluje sektor. Detale muszą zależeć tylko od kafelka (ziarno kafelka), żeby sektor wyglądał tak samo bez względu na kolejność malowania.
+
 ## Reguły nie do złamania
 - Brak zasobów z Warcraft II i żadnych innych chronionych gier, także jako „tymczasowych” placeholderów.
 - Tekst interfejsu po polsku, z poprawnymi znakami diakrytycznymi.
