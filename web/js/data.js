@@ -16,10 +16,14 @@ var RZ = {};
   R.RES_NAMES = { gold: 'Złoto', wood: 'Drewno', food: 'Żywność' };
   R.START_RES = { gold: 500, wood: 300, food: 4 };
 
-  // Teren: 0 trawa, 1 droga, 2 woda, 3 skała. Woda i skała blokują ruch.
-  R.TERRAIN = { GRASS: 0, DIRT: 1, WATER: 2, ROCK: 3 };
-  R.TERRAIN_BLOCKS = [false, false, true, true];
-  R.TERRAIN_BUILD = [true, true, false, false];
+  // Teren: 0 trawa, 1 droga, 2 woda, 3 skała, 4 bagno, 5 most, 6 ruiny. Woda, skała i ruiny blokują ruch.
+  // Bagno spowalnia (TERRAIN_SPEED), most przeprowadza przez wodę. Na bagnie, moście i ruinach nie wolno budować.
+  R.TERRAIN = { GRASS: 0, DIRT: 1, WATER: 2, ROCK: 3, MARSH: 4, BRIDGE: 5, RUIN: 6 };
+  R.TERRAIN_BLOCKS = [false, false, true, true, false, false, true];
+  R.TERRAIN_BUILD = [true, true, false, false, false, false, false];
+  R.TERRAIN_SPEED = [1, 1, 0, 0, 0.55, 1, 0];
+  R.ROAD_SPEED = 1.25;               // premia szybkości na traktach handlowych (mapy 0.7.0)
+  R.TERRAIN_CACHE_MB = 30;           // domyślny limit pamięci podręcznej sektorów terenu (zmienny w Opcjach)
 
   // Deterministyczny generator liczb (xorshift32).
   R.rng = function (seed) {

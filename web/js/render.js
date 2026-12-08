@@ -125,6 +125,25 @@
     var fogG = fogC.getContext('2d'), fogImg = fogG.createImageData(FW, FH);
     var water = A.waterPattern(), wpat = null;
     var vig = null;
+    // ---- sektory terenu: pamięć podręczna LRU z limitem (MB) i malowanie w budżecie czasu klatki ----
+    var CWc = terr.chunkW, CHc = terr.chunkH, chunkBytes = CWc * CHc * 4;
+    if (!terr.cache) { terr.cache = new Map(); terr.prepainted.forEach(function (cv, key) { terr.cache.set(key, cv); }); terr.prepainted.clear(); }
+    var tcache = terr.cache, tstat = { drawn: 0, fallback: 0, paintedNow: 0, evicted: 0, frameMissing: 0 };
+    function cacheLimit() { return Math.max(8, R.terrainCacheMB || R.TERRAIN_CACHE_MB) * 1048576; }
+    // ---- kubełki przestrzennych obiektów statycznych (16x16 kafelków): ozdoby i zasoby ----
+    var BK = 16, BCOLS = Math.ceil((MW + 2 * Mg) / BK) + 1, BROWS = Math.ceil((MH + 2 * Mg) / BK) + 1;
+    function bkey(x, y) { return clamp(Math.floor((y + Mg) / BK), 0, BROWS - 1) * BCOLS + clamp(Math.floor((x + Mg) / BK), 0, BCOLS - 1); }
+    var decB = [], resB = [];
+    for (var bi = 0; bi < BCOLS * BROWS; bi++) { decB.push([]); resB.push([]); }
+    terr.decor.forEach(function (d) { decB[bkey(d.x, d.y)].push(d); });
+    G.ents.forEach(function (e) { if (e.kind === 'res') resB[bkey(e.tx + e.size / 2, e.ty + e.size / 2)].push(e); });
+    // zakres kubełków w kadrze (zapas na wysokie sprite'y: zamki, kościoły, drzewa)
+    function bucketRange(padTop, padSide, padBot) {
+      var vp = [worldOf(-padSide, -padTop), worldOf(W + padSide, -padTop), worldOf(W + padSide, Hc + padBot), worldOf(-padSide, Hc + padBot)];
+      var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      vp.forEach(function (p) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); });
+      return { c0: clamp(Math.floor((x0 + Mg) / BK), 0, BCOLS - 1), c1: clamp(Math.floor((x1 + Mg) / BK), 0, BCOLS - 1), r0: clamp(Math.floor((y0 + Mg) / BK), 0, BROWS - 1), r1: clamp(Math.floor((y1 + Mg) / BK), 0, BROWS - 1), x0: x0, y0: y0, x1: x1, y1: y1 };
+    }
 
     // ---- rzut ----
     function iso(x, y) { return [ox + (x - y) * HW, oy + (x + y) * HH]; }
@@ -280,9 +299,8 @@
       out.push(it);
     }
     function entries(t) {
-      var out = [], p, alive = new Set(), trees = new Set();
-      G.ents.forEach(function (e) {
-        if (e.kind === 'res' && e.sub === 'tree' && !e.dead) { trees.add(e.id); if (!knownTrees.has(e.id)) knownTrees.set(e.id, [e.tx, e.ty]); }
+      var out = [], p, alive = new Set();
+      function each(e) {
         if (e.dead || !G.visible(e)) return;
         var it = { e: e, kind: e.kind, spr: null, sx: 0, sy: 0, s: 1, depth: 0, rank: 0 };
         if (e.kind === 'unit') {
@@ -303,7 +321,18 @@
         }
         it.sx = p[0]; it.sy = p[1];
         push(out, it);
-      });
+      }
+      (G.dyn || G.ents).forEach(function (e) { if (e.kind !== 'res') each(e); });
+      // zasoby tylko z kubełków w kadrze; ścięte drzewo zostawia pień
+      var br = bucketRange(140 * k, 80 * k, 60 * k), r2, c2, b2, n2;
+      for (r2 = br.r0; r2 <= br.r1; r2++) for (c2 = br.c0; c2 <= br.c1; c2++) {
+        b2 = resB[r2 * BCOLS + c2];
+        for (n2 = b2.length - 1; n2 >= 0; n2--) {
+          var re = b2[n2];
+          if (re.dead || !G.ents.has(re.id)) { if (re.sub === 'tree') stumps.push({ x: re.tx + 0.5, y: re.ty + 0.5 }); b2.splice(n2, 1); continue; }
+          each(re);
+        }
+      }
       // zniknięcia: poległe jednostki zostawiają ciało, ścięte drzewa pień
       ust.forEach(function (st, id) {
         if (alive.has(id)) return;
@@ -311,7 +340,6 @@
         if ((!e || e.dead) && t - st.seen < 0.5 && !(G.vanished && G.vanished.has(id))) corpses.push({ type: st.type, owner: st.owner, dir: st.dir, x: st.x, y: st.y, t: t });
         if (!e || e.dead || t - st.seen > 1) ust.delete(id);
       });
-      knownTrees.forEach(function (pos, id) { if (!trees.has(id)) { stumps.push({ x: pos[0] + 0.5, y: pos[1] + 0.5 }); knownTrees.delete(id); } });
       for (var c = corpses.length - 1; c >= 0; c--) {
         var cp = corpses[c], age = t - cp.t;
         if (age > 14) { corpses.splice(c, 1); continue; }
@@ -320,11 +348,12 @@
         push(out, { kind: 'corpse', spr: spr, sx: p[0], sy: p[1], s: 1, depth: cp.x + cp.y - 0.3, rank: 0, alpha: age > 11 ? 1 - (age - 11) / 3 : 1 });
       }
       stumps.forEach(function (s) { p = toScreen(s.x, s.y, 0); push(out, { kind: 'decor', spr: A.stump(), sx: p[0], sy: p[1], s: 1, depth: s.x + s.y, rank: 0 }); });
-      terr.decor.forEach(function (d) {
+      var dr = bucketRange(380 * k, 360 * k, 80 * k);
+      for (r2 = dr.r0; r2 <= dr.r1; r2++) for (c2 = dr.c0; c2 <= dr.c1; c2++) decB[r2 * BCOLS + c2].forEach(function (d) {
         p = toScreen(d.x, d.y, 0);
         if (p[0] < -360 * k || p[0] > W + 360 * k || p[1] < -80 * k || p[1] > Hc + 380 * k) return;
         var spr = d.kind === 'rock' ? A.rock(d.v) : (d.kind === 'tree' ? A.tree(d.v.sp, d.v.seed) : A.decor(d.v, d.seed));
-        if (d.kind !== 'rock') spr = dimmed(spr);
+        if (d.kind === 'tree' || d.kind === 'mark' || (d.kind === 'prop' && d.ruin)) spr = dimmed(spr);
         push(out, { kind: 'decor', spr: spr, sx: p[0], sy: p[1], s: d.s || 1, depth: d.x + d.y, rank: 0, mark: d.kind === 'mark' });
       });
       out.sort(function (a, b) { return (a.depth - b.depth) || (a.rank - b.rank); });
@@ -360,20 +389,64 @@
       [worldOf(0, 0), worldOf(W, 0), worldOf(W, Hc), worldOf(0, Hc)].forEach(function (p) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); });
       return x1 >= wbox.x0 - 1 && x0 <= wbox.x1 + 2 && y1 >= wbox.y0 - 1 && y0 <= wbox.y1 + 2;
     }
-    function drawTerrain() {
-      var f = focusIso(), hw = W / (2 * k), hh = Hc / (2 * k), cw = terr.cv.width, ch = terr.cv.height;
-      var x0 = clamp(Math.floor(f[0] - hw) - 2, 0, cw), y0 = clamp(Math.floor(f[1] - hh) - 2, 0, ch);
-      var x1 = clamp(Math.ceil(f[0] + hw) + 2, 0, cw), y1 = clamp(Math.ceil(f[1] + hh) + 2, 0, ch);
-      if (x1 > x0 && y1 > y0) ctx.drawImage(terr.cv, x0, y0, x1 - x0, y1 - y0, x0, y0, x1 - x0, y1 - y0);
-    }
-    function drawFog(dt) {
-      var D = fogImg.data, i, j, kf = Math.min(1, dt * 5);
-      for (i = 0; i < MW * MH; i++) { var f = map.fog[i], tg = f === 2 ? 0 : (f === 1 ? 0.46 : 1); fogA[i] += (tg - fogA[i]) * kf; }
-      for (j = 0; j < FH; j++) {
-        var cj = clamp(j - Mg, 0, MH - 1);
-        for (i = 0; i < FW; i++) { var o = (j * FW + i) * 4; D[o] = 6; D[o + 1] = 8; D[o + 2] = 10; D[o + 3] = fogA[cj * MW + clamp(i - Mg, 0, MW - 1)] * 255; }
+    // Teren: widoczne sektory z pamięci podręcznej; brakujące malowane w budżecie czasu (najbliższe środka
+    // najpierw), a do tego czasu zastępowane podglądem 1/8. Krawędzie sektorów są zaokrąglane do pikseli
+    // urządzenia, więc sąsiednie sektory stykają się bez szczelin i bez nakładania.
+    function drawTerrain(budgetMs) {
+      var t0 = performance.now(), f = focusIso(), hw = W / (2 * k), hh = Hc / (2 * k), s = k * dpr;
+      var c0 = Math.max(0, Math.floor((f[0] - hw) / CWc)), c1 = Math.min(terr.cols - 1, Math.floor((f[0] + hw) / CWc));
+      var r0 = Math.max(0, Math.floor((f[1] - hh) / CHc)), r1 = Math.min(terr.rows - 1, Math.floor((f[1] + hh) / CHc));
+      var vis = new Set(), missing = [], c, r, key, cv;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      function dx(X) { return Math.round((X - f[0]) * s + W / 2 * dpr); }
+      function dy(Y) { return Math.round((Y - f[1]) * s + Hc / 2 * dpr); }
+      function blit(c, r, cv) {
+        var X0 = c * CWc, Y0 = r * CHc, a = dx(X0), b = dy(Y0), a2 = dx(X0 + CWc), b2 = dy(Y0 + CHc);
+        if (cv) ctx.drawImage(cv, 0, 0, CWc, CHc, a, b, a2 - a, b2 - b);
+        else { var o = terr.overScale; ctx.drawImage(terr.over, X0 / o, Y0 / o, CWc / o, CHc / o, a, b, a2 - a, b2 - b); }
       }
-      fogG.putImageData(fogImg, 0, 0);
+      tstat.drawn = 0; tstat.fallback = 0; tstat.paintedNow = 0;
+      for (r = r0; r <= r1; r++) for (c = c0; c <= c1; c++) {
+        key = c + ',' + r; vis.add(key); cv = tcache.get(key);
+        if (cv) { tcache.delete(key); tcache.set(key, cv); blit(c, r, cv); tstat.drawn++; }
+        else { missing.push([Math.abs((c + 0.5) * CWc - f[0]) / CWc + Math.abs((r + 0.5) * CHc - f[1]) / CHc * 2, c, r]); blit(c, r, null); tstat.fallback++; }
+      }
+      missing.sort(function (a, b) { return a[0] - b[0]; });
+      for (var m = 0; m < missing.length; m++) {
+        if (m > 0 && performance.now() - t0 > budgetMs) break;
+        c = missing[m][1]; r = missing[m][2]; key = c + ',' + r;
+        cv = terr.paint(c, r); tcache.set(key, cv); blit(c, r, cv); tstat.paintedNow++; tstat.fallback--; tstat.drawn++;
+      }
+      tstat.frameMissing = missing.length - tstat.paintedNow;
+      // zapas: pierścień sektorów wokół kadru, gdy kadr jest kompletny i została rezerwa czasu
+      if (!tstat.frameMissing && performance.now() - t0 < budgetMs * 0.4) {
+        var best = null;
+        for (r = r0 - 1; r <= r1 + 1; r++) for (c = c0 - 1; c <= c1 + 1; c++) {
+          if (c < 0 || r < 0 || c >= terr.cols || r >= terr.rows || vis.has(c + ',' + r) || tcache.has(c + ',' + r)) continue;
+          var d = Math.abs((c + 0.5) * CWc - f[0]) / CWc + Math.abs((r + 0.5) * CHc - f[1]) / CHc * 2;
+          if (!best || d < best[0]) best = [d, c, r];
+        }
+        if (best && tcache.size * chunkBytes < cacheLimit() - chunkBytes) tcache.set(best[1] + ',' + best[2], terr.paint(best[1], best[2]));
+      }
+      // limit pamięci: usuwamy najdawniej używane sektory spoza kadru
+      var lim = cacheLimit();
+      if (tcache.size * chunkBytes > lim) {
+        var it = tcache.keys(), nx;
+        while (tcache.size * chunkBytes > lim && !(nx = it.next()).done) { if (!vis.has(nx.value)) { tcache.delete(nx.value); tstat.evicted++; } }
+      }
+      setWorld();
+    }
+    // Mgła: wygładzanie i odświeżanie tekstury tylko w prostokącie kadru (z zapasem), więc koszt nie rośnie z mapą.
+    function drawFog(dt) {
+      var D = fogImg.data, i, j, kf = Math.min(1, dt * 5), vr = bucketRange(40, 40, 40);
+      var ti0 = clamp(Math.floor(vr.x0) - 3, 0, MW - 1), ti1 = clamp(Math.ceil(vr.x1) + 3, 0, MW - 1), tj0 = clamp(Math.floor(vr.y0) - 3, 0, MH - 1), tj1 = clamp(Math.ceil(vr.y1) + 3, 0, MH - 1);
+      for (j = tj0; j <= tj1; j++) for (i = ti0; i <= ti1; i++) { var q = j * MW + i, f = map.fog[q], tg = f === 2 ? 0 : (f === 1 ? 0.46 : 1); fogA[q] += (tg - fogA[q]) * kf; }
+      var fi0 = ti0 === 0 ? 0 : ti0 + Mg, fi1 = ti1 === MW - 1 ? FW - 1 : ti1 + Mg, fj0 = tj0 === 0 ? 0 : tj0 + Mg, fj1 = tj1 === MH - 1 ? FH - 1 : tj1 + Mg;
+      for (j = fj0; j <= fj1; j++) {
+        var cj = clamp(j - Mg, 0, MH - 1);
+        for (i = fi0; i <= fi1; i++) { var o = (j * FW + i) * 4; D[o] = 6; D[o + 1] = 8; D[o + 2] = 10; D[o + 3] = fogA[cj * MW + clamp(i - Mg, 0, MW - 1)] * 255; }
+      }
+      fogG.putImageData(fogImg, 0, 0, fi0, fj0, fi1 - fi0 + 1, fj1 - fj0 + 1);
       var fo = focusIso(), e = (W / 2 - fo[0] * k + ox * k) * dpr, f2 = (Hc / 2 - fo[1] * k + oy * k) * dpr, s = k * dpr;
       ctx.setTransform(HW * s, HH * s, -HW * s, HH * s, e, f2);
       ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'low';
@@ -559,7 +632,7 @@
       setWorld();
       ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = k < 0.95 ? 'medium' : 'low';
       if (waterNear()) drawWater(t);
-      drawTerrain();
+      drawTerrain(v.terrainBudget === undefined ? 7 : v.terrainBudget);
       setScreen();
       handleFx(t);
       var list = entries(t);
@@ -581,7 +654,9 @@
 
     function stats() {
       var s = A.stats();
-      return { mode: 'iso-2.5d', sprites: shown, terrainPx: terr.cv.width * terr.cv.height, zoom: k, frameMs: +frameMs.toFixed(2), particles: parts.length, atlasPages: s.pages, baked: s.baked, queued: s.queued, avgBakeMs: s.avgBakeMs };
+      return { mode: 'iso-2.5d', sprites: shown, terrainPx: tcache.size * CWc * CHc, chunks: tcache.size, chunkGrid: terr.cols + 'x' + terr.rows,
+        cacheMB: +(tcache.size * chunkBytes / 1048576).toFixed(1), cacheLimitMB: +(cacheLimit() / 1048576).toFixed(0), chunksDrawn: tstat.drawn, chunksFallback: tstat.fallback,
+        chunksPaintedNow: tstat.paintedNow, chunksEvicted: tstat.evicted, chunkPaints: terr.stats.painted, avgChunkMs: terr.stats.painted ? +(terr.stats.ms / terr.stats.painted).toFixed(1) : 0, zoom: k, frameMs: +frameMs.toFixed(2), particles: parts.length, atlasPages: s.pages, baked: s.baked, queued: s.queued, avgBakeMs: s.avgBakeMs };
     }
 
     return {
@@ -591,45 +666,54 @@
     };
   };
 
-  // Minimapa: teren, mgła, obiekty w barwach graczy i zarys widoku. Kliknięcie przesuwa kamerę.
+  // Minimapa: teren, lasy i mgła w jednej warstwie (ImageData mapy, odświeżana co 0,4 s), a na niej co klatkę
+  // jednostki, budynki, złoża, cele misji i zarys kadru. Kliknięcie lub przeciągnięcie przesuwa kamerę (app.js).
   R.createMinimap = function (canvas, G) {
-    var c = canvas.getContext('2d'), map = G.map, teams = A.teams(G);
-    var cols = [[88, 128, 58], [150, 122, 78], [44, 96, 120], [118, 114, 106]];
-    var base = document.createElement('canvas');
-    base.width = map.w; base.height = map.h;
-    var bg = base.getContext('2d'), img = bg.createImageData(map.w, map.h);
-    for (var k = 0; k < map.w * map.h; k++) {
-      var cc = cols[map.terrain[k]], n = 0.9 + 0.2 * R.hash(k % map.w, Math.floor(k / map.w), 3);
-      img.data[k * 4] = cc[0] * n; img.data[k * 4 + 1] = cc[1] * n; img.data[k * 4 + 2] = cc[2] * n; img.data[k * 4 + 3] = 255;
+    var c = canvas.getContext('2d'), map = G.map, teams = A.teams(G), MW = map.w, MH = map.h, N = MW * MH;
+    var cols = [[88, 128, 58], [150, 122, 78], [44, 96, 120], [118, 114, 106], [76, 92, 60], [122, 92, 56], [104, 96, 86]];
+    var terr = new Uint8ClampedArray(N * 3), treeAt = new Uint8Array(N), trees = [];
+    for (var k = 0; k < N; k++) {
+      var cc = cols[map.terrain[k]] || cols[0], n = 0.9 + 0.2 * R.hash(k % MW, Math.floor(k / MW), 3);
+      if (map.road && map.road[k]) cc = cols[1];
+      terr[k * 3] = cc[0] * n; terr[k * 3 + 1] = cc[1] * n; terr[k * 3 + 2] = cc[2] * n;
     }
-    bg.putImageData(img, 0, 0);
+    G.ents.forEach(function (e) { if (e.kind === 'res' && e.sub === 'tree') { trees.push(e); treeAt[e.ty * MW + e.tx] = 1; } });
+    var layer = document.createElement('canvas'); layer.width = MW; layer.height = MH;
+    var lg = layer.getContext('2d'), img = lg.createImageData(MW, MH), lastT = -1;
+    function refresh() {
+      var D = img.data, fog = map.fog, i;
+      for (i = trees.length - 1; i >= 0; i--) { var e = trees[i]; if (e.dead || !G.ents.has(e.id)) { treeAt[e.ty * MW + e.tx] = 0; trees[i] = trees[trees.length - 1]; trees.pop(); } }
+      for (i = 0; i < N; i++) {
+        var f = fog[i], m = f === 2 ? 1 : (f === 1 ? 0.55 : 0.06), o = i * 4, t = i * 3;
+        if (treeAt[i]) { D[o] = 47 * m; D[o + 1] = 90 * m; D[o + 2] = 38 * m; }
+        else { D[o] = terr[t] * m; D[o + 1] = terr[t + 1] * m; D[o + 2] = terr[t + 2] * m; }
+        D[o + 3] = 255;
+      }
+      lg.putImageData(img, 0, 0);
+    }
     function draw(rd) {
-      var sx = canvas.width / map.w, sy = canvas.height / map.h;
+      var now = performance.now();
+      if (lastT < 0 || now - lastT > 400) { lastT = now; refresh(); }
+      var sx = canvas.width / MW, sy = canvas.height / MH, dot = Math.max(2, Math.min(3, sx * 2.2));
       c.imageSmoothingEnabled = false;
       c.clearRect(0, 0, canvas.width, canvas.height);
-      c.drawImage(base, 0, 0, canvas.width, canvas.height);
-      G.ents.forEach(function (e) {
-        if (e.dead || e.kind !== 'res' || e.sub !== 'tree') return;
-        if (map.fog[e.ty * map.w + e.tx] === 0) return;
-        c.fillStyle = '#2f5a26'; c.fillRect(e.tx * sx, e.ty * sy, sx + 0.5, sy + 0.5);
+      c.drawImage(layer, 0, 0, canvas.width, canvas.height);
+      (G.dyn || G.ents).forEach(function (e) {
+        if (e.dead || e.kind === 'res' || !G.visible(e)) return;
+        var s = e.kind === 'bld' ? Math.max(3.5, e.size * sx) : dot;
+        c.fillStyle = '#0a0806'; c.fillRect(e.x * sx - s / 2 - 1, e.y * sy - s / 2 - 1, s + 2, s + 2);
+        c.fillStyle = lighten((teams[e.owner] || teams[0]).color, e.owner === G.me ? 0.25 : 0.12);
+        c.fillRect(e.x * sx - s / 2, e.y * sy - s / 2, s, s);
       });
-      for (var j = 0; j < map.h; j++) {
-        for (var i = 0; i < map.w; i++) {
-          var f = map.fog[j * map.w + i];
-          if (f === 2) continue;
-          c.fillStyle = f === 0 ? 'rgba(6,8,10,0.96)' : 'rgba(6,8,10,0.45)';
-          c.fillRect(i * sx, j * sy, sx + 0.6, sy + 0.6);
-        }
-      }
-      G.ents.forEach(function (e) {
-        if (e.dead || (e.kind === 'res' && e.sub === 'tree') || !G.visible(e)) return;
-        var s = e.kind === 'bld' ? Math.max(4, e.size * sx) : (e.kind === 'res' ? 4 : 3);
-        var ex = e.kind === 'res' ? e.tx + e.size / 2 : e.x, ey = e.kind === 'res' ? e.ty + e.size / 2 : e.y;
-        c.fillStyle = '#0a0806'; c.fillRect(ex * sx - s / 2 - 1, ey * sy - s / 2 - 1, s + 2, s + 2);
-        c.fillStyle = e.kind === 'res' ? '#f2c94c' : lighten((teams[e.owner] || teams[0]).color, e.owner === G.me ? 0.25 : 0.12);
-        c.fillRect(ex * sx - s / 2, ey * sy - s / 2, s, s);
+      map.mines.forEach(function (mn) {
+        var f = map.fog[mn.y * MW + mn.x];
+        if (f === 0) return;
+        var e = map.occ[mn.y * MW + mn.x] ? G.ents.get(map.occ[mn.y * MW + mn.x]) : null;
+        if (!e || e.kind !== 'res') return;
+        c.fillStyle = '#0a0806'; c.fillRect((mn.x + 1) * sx - 3, (mn.y + 1) * sy - 3, 6, 6);
+        c.fillStyle = '#f2c94c'; c.fillRect((mn.x + 1) * sx - 2, (mn.y + 1) * sy - 2, 4, 4);
       });
-      if (G.scenario && G.scenario.obj && Math.floor(performance.now() / 450) % 2 === 0) G.scenario.obj.forEach(function (o) {
+      if (G.scenario && G.scenario.obj && Math.floor(now / 450) % 2 === 0) G.scenario.obj.forEach(function (o) {
         if (o.done || o.optional) return;
         [o.at, o.dest].forEach(function (pt) {
           if (!pt) return;
@@ -637,14 +721,14 @@
           c.strokeStyle = '#ffd65a'; c.lineWidth = 2; c.beginPath(); c.arc(pt.x * sx, pt.y * sy, 5, 0, Math.PI * 2); c.stroke();
         });
       });
-      var vp = rd.viewPoly ? rd.viewPoly() : null;
+      var vp = rd && rd.viewPoly ? rd.viewPoly() : null;
       if (vp) {
-        c.strokeStyle = '#fff'; c.lineWidth = 1.2; c.beginPath();
+        c.fillStyle = 'rgba(255,255,255,0.08)'; c.strokeStyle = '#fff'; c.lineWidth = 1.4; c.beginPath();
         vp.forEach(function (p, i2) { c[i2 ? 'lineTo' : 'moveTo'](p.x * sx, p.y * sy); });
-        c.closePath(); c.stroke();
+        c.closePath(); c.fill(); c.stroke();
       }
     }
-    function toTile(px, py) { return { x: px / canvas.width * map.w, y: py / canvas.height * map.h }; }
-    return { draw: draw, toTile: toTile };
+    function toTile(px, py) { return { x: px / canvas.width * MW, y: py / canvas.height * MH }; }
+    return { draw: draw, toTile: toTile, refresh: function () { lastT = -1; } };
   };
 })(RZ);

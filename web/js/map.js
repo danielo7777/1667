@@ -299,12 +299,18 @@
 
   // A* po siatce 8-kierunkowej. `goal(i,j)` decyduje o celu, (hx,hy) to punkt heurystyki.
   // Zwraca tablicę punktów {x,y} (środki kafelków) bez punktu startowego, [] gdy start jest celem, lub null.
+  // Bufory A* są współdzielone między wywołaniami (znacznik pokolenia zamiast zerowania tablic), więc
+  // wyszukiwanie na mapie 50 000 pól nie alokuje setek kilobajtów przy każdym zapytaniu.
+  var PB = { n: 0, gen: 0, g: null, came: null, seen: null, done: null };
+  function pbuf(N) {
+    if (PB.n < N) { PB.n = N; PB.g = new Float32Array(N); PB.came = new Int32Array(N); PB.seen = new Uint32Array(N); PB.done = new Uint32Array(N); PB.gen = 0; }
+    if (++PB.gen >= 4294967295) { PB.seen.fill(0); PB.done.fill(0); PB.gen = 1; }
+    return PB;
+  }
   R.findPath = function (m, sx, sy, goal, hx, hy, maxNodes) {
-    var w = m.w, h = m.h, N = w * h, occ = m.occ, ter = m.terrain;
+    var w = m.w, h = m.h, N = w * h, occ = m.occ, ter = m.terrain, cost = m.cost;
     if (goal(sx, sy)) return [];
-    var g = new Float32Array(N).fill(Infinity);
-    var came = new Int32Array(N).fill(-1);
-    var closed = new Uint8Array(N);
+    var B = pbuf(N), gen = B.gen, gArr = B.g, cameArr = B.came, seen = B.seen, done = B.done, hs = m.costMin || 1;
     var heap = new Heap();
     var s = sy * w + sx;
     function pass(i, j) {
@@ -314,21 +320,21 @@
     }
     function hh(i, j) {
       var dx = Math.abs(i + 0.5 - hx), dy = Math.abs(j + 0.5 - hy);
-      return Math.max(dx, dy) + (SQ2 - 1) * Math.min(dx, dy);
+      return (Math.max(dx, dy) + (SQ2 - 1) * Math.min(dx, dy)) * hs;
     }
-    g[s] = 0;
+    gArr[s] = 0; seen[s] = gen; cameArr[s] = -1;
     heap.push(hh(sx, sy), s);
     var expanded = 0;
     while (heap.f.length) {
       var cur = heap.pop();
-      if (closed[cur]) continue;
-      closed[cur] = 1;
+      if (done[cur] === gen) continue;
+      done[cur] = gen;
       var ci = cur % w, cj = (cur - ci) / w;
       if (cur !== s && goal(ci, cj)) {
         var out = [], c = cur;
         while (c !== s) {
           out.push({ x: (c % w) + 0.5, y: Math.floor(c / w) + 0.5 });
-          c = came[c];
+          c = cameArr[c];
         }
         return out.reverse();
       }
@@ -337,16 +343,82 @@
         var ni = ci + DX[d], nj = cj + DY[d];
         if (ni < 0 || nj < 0 || ni >= w || nj >= h) continue;
         var nk = nj * w + ni;
-        if (closed[nk] || !pass(ni, nj)) continue;
+        if (done[nk] === gen || !pass(ni, nj)) continue;
         if (d >= 4 && (!pass(ci + DX[d], cj) || !pass(ci, cj + DY[d]))) continue;
-        var ng = g[cur] + (d < 4 ? 1 : SQ2);
-        if (ng < g[nk]) {
-          g[nk] = ng;
-          came[nk] = cur;
+        var ng = gArr[cur] + (d < 4 ? 1 : SQ2) * (cost ? cost[nk] : 1);
+        if (seen[nk] !== gen || ng < gArr[nk]) {
+          gArr[nk] = ng; seen[nk] = gen;
+          cameArr[nk] = cur;
           heap.push(ng + hh(ni, nj), nk);
         }
       }
     }
     return null;
+  };
+
+  // Pole odległości (Dijkstra od zbioru celów) dla wielu jednostek idących w to samo miejsce: armia na drugim
+  // końcu mapy liczy trasę raz, a każda jednostka schodzi po spadku odległości. dist[k] = Infinity: brak drogi.
+  R.distanceField = function (m, goals, maxCost) {
+    var w = m.w, h = m.h, N = w * h, occ = m.occ, ter = m.terrain, cost = m.cost;
+    var dist = new Float32Array(N).fill(Infinity), heap = new Heap();
+    function pass(i, j) { if (i < 0 || j < 0 || i >= w || j >= h) return false; var k = j * w + i; return !BLOCKS[ter[k]] && occ[k] === 0; }
+    goals.forEach(function (k) { if (dist[k] !== 0) { dist[k] = 0; heap.push(0, k); } });
+    var lim = maxCost || Infinity;
+    while (heap.f.length) {
+      var dc = heap.f[0], cur = heap.pop();
+      if (dc > dist[cur]) continue;
+      if (dc > lim) break;
+      var ci = cur % w, cj = (cur - ci) / w;
+      for (var d = 0; d < 8; d++) {
+        var ni = ci + DX[d], nj = cj + DY[d];
+        if (!pass(ni, nj)) continue;
+        if (d >= 4 && (!pass(ci + DX[d], cj) || !pass(ci, cj + DY[d]))) continue;
+        var nk = nj * w + ni, nd = dc + (d < 4 ? 1 : SQ2) * (cost ? cost[cur] : 1);
+        if (nd < dist[nk]) { dist[nk] = nd; heap.push(nd, nk); }
+      }
+    }
+    return dist;
+  };
+  // Trasa z pola odległości: z kafelka (sx, sy) w dół spadku aż do celu. null, gdy start nie ma drogi.
+  R.pathFromField = function (m, dist, sx, sy, maxLen) {
+    var w = m.w, h = m.h, occ = m.occ, ter = m.terrain, k = sy * w + sx, out = [];
+    function pass(i, j) { if (i < 0 || j < 0 || i >= w || j >= h) return false; var q = j * w + i; return !BLOCKS[ter[q]] && occ[q] === 0; }
+    if (!(dist[k] < Infinity)) return null;
+    var ci = sx, cj = sy;
+    for (var n = 0; n < (maxLen || 4000) && dist[k] > 0; n++) {
+      var best = -1, bd = dist[k];
+      for (var d = 0; d < 8; d++) {
+        var ni = ci + DX[d], nj = cj + DY[d];
+        if (!pass(ni, nj)) continue;
+        if (d >= 4 && (!pass(ci + DX[d], cj) || !pass(ci, cj + DY[d]))) continue;
+        var nk = nj * w + ni;
+        if (dist[nk] < bd) { bd = dist[nk]; best = nk; }
+      }
+      if (best < 0) return out.length ? out : null;
+      k = best; ci = k % w; cj = (k - ci) / w;
+      out.push({ x: ci + 0.5, y: cj + 0.5 });
+    }
+    return out;
+  };
+  // Spójne obszary lądu (z budynkami i drzewami): szybka odpowiedź „nie ma drogi” bez przeszukiwania mapy.
+  R.labelRegions = function (m, out) {
+    var w = m.w, h = m.h, N = w * h, lab = out && out.length === N ? out : new Int32Array(N), occ = m.occ, ter = m.terrain, q = new Int32Array(N), id = 0;
+    lab.fill(0);
+    for (var s = 0; s < N; s++) {
+      if (lab[s] || BLOCKS[ter[s]] || occ[s] !== 0) continue;
+      id++; var qh = 0, qt = 0; q[qt++] = s; lab[s] = id;
+      while (qh < qt) {
+        var c = q[qh++], ci = c % w, cj = (c - ci) / w;
+        for (var d = 0; d < 8; d++) {
+          var ni = ci + DX[d], nj = cj + DY[d];
+          if (ni < 0 || nj < 0 || ni >= w || nj >= h) continue;
+          var nk = nj * w + ni;
+          if (lab[nk] || BLOCKS[ter[nk]] || occ[nk] !== 0) continue;
+          if (d >= 4) { var a = cj * w + ni, b = nj * w + ci; if (BLOCKS[ter[a]] || occ[a] !== 0 || BLOCKS[ter[b]] || occ[b] !== 0) continue; }
+          lab[nk] = id; q[qt++] = nk;
+        }
+      }
+    }
+    return lab;
   };
 })(RZ);

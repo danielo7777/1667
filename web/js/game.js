@@ -34,10 +34,47 @@
       cfg: cfg, map: map, mapDef: mapDef, t: 0, nextId: 1, ents: new Map(),
       players: [], me: -1, log: [], fx: [], over: null, fogT: 0, vanished: new Set(),
       scenario: cfg.mission ? { def: cfg.mission, raidSpawned: false, obj: [] } : null,
-      rand: R.rng(cfg.seed || 1234), cmd: {}
+      rand: R.rng(cfg.seed || 1234), cmd: {}, dyn: new Map()
     };
+    // Duże mapy (od 0.7.0): rzadsze przeliczanie długich tras i pola odległości dla dalekich marszów.
+    // Mapy kampanii i klasyczne potyczki są mniejsze niż próg, więc zachowują się dokładnie jak wcześniej.
+    var LONG = map.w * map.h > 5000;
+    G.fogOff = cfg.fog === false;
 
-    function addEnt(e) { e.id = G.nextId++; G.ents.set(e.id, e); return e; }
+    // Siatki przestrzenne (komórka 8x8 kafelków): jednostki i budynki (przebudowa co krok), zasoby (stałe położenia).
+    var GC = 8, GCW = Math.ceil(map.w / GC) + 1, GCH = Math.ceil(map.h / GC) + 1, ugrid = [], rgrid = [];
+    for (var gi0 = 0; gi0 < GCW * GCH; gi0++) { ugrid.push([]); rgrid.push([]); }
+    function gcell(x, y) { return R.clamp(Math.floor(y / GC), 0, GCH - 1) * GCW + R.clamp(Math.floor(x / GC), 0, GCW - 1); }
+    function gridAddUnit(e) { ugrid[gcell(e.x, e.y)].push(e); }
+    function gridAddRect(grid, e) {
+      var c0 = R.clamp(Math.floor(e.tx / GC), 0, GCW - 1), c1 = R.clamp(Math.floor((e.tx + e.size - 0.01) / GC), 0, GCW - 1);
+      var r0 = R.clamp(Math.floor(e.ty / GC), 0, GCH - 1), r1 = R.clamp(Math.floor((e.ty + e.size - 0.01) / GC), 0, GCH - 1);
+      for (var r = r0; r <= r1; r++) for (var c = c0; c <= c1; c++) grid[r * GCW + c].push(e);
+    }
+    function rebuildGrid() {
+      for (var i = 0; i < ugrid.length; i++) ugrid[i].length = 0;
+      G.dyn.forEach(function (e) { if (e.dead) return; if (e.kind === 'unit') gridAddUnit(e); else gridAddRect(ugrid, e); });
+    }
+    // Obiekty dynamiczne w prostokącie (z zapasem), bez powtórzeń.
+    function nearDyn(x0, y0, x1, y1, fn) {
+      var c0 = R.clamp(Math.floor(x0 / GC), 0, GCW - 1), c1 = R.clamp(Math.floor(x1 / GC), 0, GCW - 1);
+      var r0 = R.clamp(Math.floor(y0 / GC), 0, GCH - 1), r1 = R.clamp(Math.floor(y1 / GC), 0, GCH - 1), multi = c1 > c0 || r1 > r0, seenB = multi ? new Set() : null;
+      for (var r = r0; r <= r1; r++) for (var c = c0; c <= c1; c++) {
+        var cell = ugrid[r * GCW + c];
+        for (var i = 0; i < cell.length; i++) {
+          var e = cell[i];
+          if (e.kind === 'bld' && multi) { if (seenB.has(e)) continue; seenB.add(e); }
+          fn(e);
+        }
+      }
+    }
+
+    function addEnt(e) {
+      e.id = G.nextId++; G.ents.set(e.id, e);
+      if (e.kind !== 'res') G.dyn.set(e.id, e);
+      if (e.kind === 'unit') gridAddUnit(e); else if (e.kind === 'bld') gridAddRect(ugrid, e); else gridAddRect(rgrid, e);
+      return e;
+    }
     function inb(i, j) { return i >= 0 && j >= 0 && i < map.w && j < map.h; }
     function stamp(e, val) {
       for (var j = e.ty; j < e.ty + e.size; j++) {
@@ -45,6 +82,7 @@
           if (inb(i, j)) map.occ[j * map.w + i] = val ? e.id : 0;
         }
       }
+      map.occVersion = (map.occVersion || 0) + 1;
     }
     function passable(i, j) { return R.passable(map, i, j); }
 
@@ -78,13 +116,19 @@
     }
     function removeEnt(e) {
       G.ents.delete(e.id);
+      G.dyn.delete(e.id);
+      if (e.kind === 'res') {
+        var c0 = R.clamp(Math.floor(e.tx / GC), 0, GCW - 1), c1 = R.clamp(Math.floor((e.tx + e.size - 0.01) / GC), 0, GCW - 1);
+        var r0 = R.clamp(Math.floor(e.ty / GC), 0, GCH - 1), r1 = R.clamp(Math.floor((e.ty + e.size - 0.01) / GC), 0, GCH - 1);
+        for (var r = r0; r <= r1; r++) for (var c = c0; c <= c1; c++) { var cl = rgrid[r * GCW + c], ix = cl.indexOf(e); if (ix >= 0) cl.splice(ix, 1); }
+      }
       if (e.kind !== 'unit') stamp(e, false);
     }
 
     // Liczba jednostek blisko punktu (do rozsuwania wyjść).
     function crowd(x, y) {
       var c = 0;
-      G.ents.forEach(function (e) {
+      nearDyn(x - 1.5, y - 1.5, x + 1.5, y + 1.5, function (e) {
         if (e.kind === 'unit' && !e.dead && Math.abs(e.x - x) < 0.5 && Math.abs(e.y - y) < 0.5) c++;
       });
       return c;
@@ -118,7 +162,7 @@
         }
       }
       var blocked = false;
-      G.ents.forEach(function (e) {
+      nearDyn(tx - 1.5, ty - 1.5, tx + s + 1.5, ty + s + 1.5, function (e) {
         if (e.kind === 'unit' && !e.dead && e.x > tx && e.x < tx + s && e.y > ty && e.y < ty + s) blocked = true;
       });
       if (blocked) return false;
@@ -142,22 +186,24 @@
     }
     function hasDone(owner, type) {
       var found = false;
-      G.ents.forEach(function (e) {
+      G.dyn.forEach(function (e) {
         if (!found && e.kind === 'bld' && e.owner === owner && e.type === type && e.complete && !e.dead) found = true;
       });
       return found;
     }
 
+    // Limit ludności z budynków; potyczka może go ograniczyć z góry (100/200/300/500 na gracza).
     function supplyCap(owner) {
       var c = 0;
-      G.ents.forEach(function (e) {
+      G.dyn.forEach(function (e) {
         if (e.kind === 'bld' && e.owner === owner && e.complete && !e.dead) c += e.def.supply || 0;
       });
-      return c;
+      var P = G.players[owner];
+      return P && P.popLimit ? Math.min(c, P.popLimit) : c;
     }
     function supplyUsed(owner) {
       var u = 0;
-      G.ents.forEach(function (e) {
+      G.dyn.forEach(function (e) {
         if (e.owner !== owner || e.dead) return;
         if (e.kind === 'unit') u += e.def.supply;
         if (e.kind === 'bld') e.queue.forEach(function (q) { if (q.supply) u += q.supply; });
@@ -172,7 +218,7 @@
       return {
         idx: i, faction: pc.faction, name: pc.name || F.name, color: pc.color || F.color, trim: pc.trim || F.trim, neutral: !!pc.neutral,
         human: !!pc.human, level: pc.level || 'normal', hadBase: pc.base !== false, team: pc.team === undefined ? i : pc.team,
-        res: Object.assign({}, pc.start || cfg.start || R.START_RES), upgrades: {},
+        res: Object.assign({}, pc.start || cfg.start || R.START_RES), upgrades: {}, popLimit: pc.popLimit || cfg.popLimit || 0,
         stats: { killed: 0, lost: 0, trained: 0, army: 0, built: 0, gathered: { gold: 0, wood: 0 } },
         defeated: false, lastAlert: -99, ai: null
       };
@@ -198,7 +244,7 @@
     // ---- ekonomia i produkcja ----
     function findDropsite(u) {
       var best = null, bd = Infinity, s = rectOf(u);
-      G.ents.forEach(function (e) {
+      G.dyn.forEach(function (e) {
         if (e.kind !== 'bld' || e.dead || !e.complete || e.owner !== u.owner) return;
         if (!(e.def.drop || []).includes(u.carry)) return;
         var g = gap(s, rectOf(e));
@@ -206,13 +252,20 @@
       });
       return best;
     }
+    // Najbliższy zasób danego rodzaju w promieniu maxD (siatka zasobów; remis wygrywa niższy id, jak w pełnym przeglądzie).
     G.nearestRes = function (kind, x, y, maxD) {
-      var best = null, bd = maxD;
-      G.ents.forEach(function (e) {
-        if (e.kind !== 'res' || e.dead || e.res !== kind || e.amount <= 0) return;
-        var d = Math.hypot(e.x - x, e.y - y);
-        if (d < bd) { bd = d; best = e; }
-      });
+      var best = null, bd = maxD, R2 = Math.min(maxD, Math.max(map.w, map.h)) + 2;
+      var c0 = R.clamp(Math.floor((x - R2) / GC), 0, GCW - 1), c1 = R.clamp(Math.floor((x + R2) / GC), 0, GCW - 1);
+      var r0 = R.clamp(Math.floor((y - R2) / GC), 0, GCH - 1), r1 = R.clamp(Math.floor((y + R2) / GC), 0, GCH - 1);
+      for (var r = r0; r <= r1; r++) for (var c = c0; c <= c1; c++) {
+        var cell = rgrid[r * GCW + c];
+        for (var i = 0; i < cell.length; i++) {
+          var e = cell[i];
+          if (e.dead || e.res !== kind || e.amount <= 0) continue;
+          var d = Math.hypot(e.x - x, e.y - y);
+          if (d < bd || (d === bd && best && e.id < best.id)) { bd = d; best = e; }
+        }
+      }
       return best;
     };
 
@@ -268,12 +321,12 @@
     // Najbliższy wróg w zasięgu; jednostki mają pierwszeństwo przed budynkami.
     function findTarget(src, range) {
       var s = rectOf(src), best = null, bestScore = Infinity;
-      G.ents.forEach(function (e) {
+      nearDyn(s.x0 - range - 1.5, s.y0 - range - 1.5, s.x1 + range + 1.5, s.y1 + range + 1.5, function (e) {
         if (e.dead || !hostile(e.owner, src.owner) || (e.kind !== 'unit' && e.kind !== 'bld')) return;
         var g = gap(s, rectOf(e));
         if (g > range) return;
         var score = g + (e.kind === 'bld' ? 50 : 0);
-        if (score < bestScore) { bestScore = score; best = e; }
+        if (score < bestScore || (score === bestScore && best && e.id < best.id)) { bestScore = score; best = e; }
       });
       return best;
     }
@@ -283,6 +336,7 @@
       var p = u.path;
       if (!p || !p.length) return;
       var sp = u.def.speed * dt;
+      if (map.speed) sp *= map.speed[R.clamp(Math.floor(u.y), 0, map.h - 1) * map.w + R.clamp(Math.floor(u.x), 0, map.w - 1)] || 1;
       u.moving = true;
       while (sp > 0 && p.length) {
         var w = p[0], dx = w.x - u.x, dy = w.y - u.y, d = Math.sqrt(dx * dx + dy * dy);
@@ -297,20 +351,60 @@
     }
     // Zbliża się do prostokąta rect, aż odległość ciała do niego <= thr.
     // Zwraca 'in' (jest w zasięgu), 'moving' albo 'blocked' (brak drogi).
-    function approach(u, rect, thr, dt) {
+    function approach(u, rect, thr, dt, still) {
       if (gap(bodyAt(u.x, u.y), rect) <= thr) { u.path = null; return 'in'; }
+      if (LONG && u.path && u.pathGoal && u.pathT > 0 && u.pathAge > 0.5) {
+        var cg = centerOf(rect);
+        if (Math.abs(cg.x - u.pathGoal.x) + Math.abs(cg.y - u.pathGoal.y) > 1.5) u.pathT = 0;    // cel się przesunął
+      }
       if (!u.path || u.pathT <= 0) {
-        var c = centerOf(rect);
-        var p = R.findPath(map, Math.floor(u.x), Math.floor(u.y), function (i, j) {
-          return passable(i, j) && gap(bodyAt(i + 0.5, j + 0.5), rect) <= thr;
-        }, c.x, c.y, 4000);
+        var c = centerOf(rect), p = null, far = LONG && Math.abs(c.x - u.x) + Math.abs(c.y - u.y) > 24;
+        var goalFn = function (i, j) { return passable(i, j) && gap(bodyAt(i + 0.5, j + 0.5), rect) <= thr; };
+        if (far && still) p = fieldPath(u, rect, thr, goalFn);
+        if (!p) {
+          if (LONG && !regionReachable(u, rect, thr)) p = null;
+          else p = R.findPath(map, Math.floor(u.x), Math.floor(u.y), goalFn, c.x, c.y, LONG ? Math.min(map.w * map.h, 4000 + 80 * Math.round(Math.abs(c.x - u.x) + Math.abs(c.y - u.y))) : 4000);
+        }
         if (!p) { u.path = null; u.pathT = 1.0; return 'blocked'; }
         if (!p.length) p.push({ x: c.x, y: c.y });
         u.path = p;
-        u.pathT = 0.5;
+        u.pathT = LONG && p.length > 16 ? Math.min(4, 0.5 + p.length * 0.04) : 0.5;
+        u.pathGoal = c; u.pathAge = 0;
       }
       followPath(u, dt);
       return 'moving';
+    }
+    // ---- pola odległości (duże mapy): wspólne dla jednostek idących do tego samego nieruchomego celu ----
+    var fields = new Map(), fieldBudget = 0, regions = null, regionsVer = -1;
+    function goalTiles(rect, thr) {
+      var out = [], x0 = Math.max(0, Math.floor(rect.x0 - thr - 1)), x1 = Math.min(map.w - 1, Math.ceil(rect.x1 + thr + 1));
+      var y0 = Math.max(0, Math.floor(rect.y0 - thr - 1)), y1 = Math.min(map.h - 1, Math.ceil(rect.y1 + thr + 1));
+      for (var j = y0; j <= y1; j++) for (var i = x0; i <= x1; i++) if (passable(i, j) && gap(bodyAt(i + 0.5, j + 0.5), rect) <= thr) out.push(j * map.w + i);
+      return out;
+    }
+    function fieldPath(u, rect, thr) {
+      var key = rect.x0.toFixed(2) + ',' + rect.y0.toFixed(2) + ',' + rect.x1.toFixed(2) + ',' + rect.y1.toFixed(2) + ',' + thr.toFixed(2), f = fields.get(key);
+      if (!f || (f.ver !== map.occVersion && G.t - f.t > 3)) {
+        if (fieldBudget <= 0) return null;
+        fieldBudget--;
+        var goals = goalTiles(rect, thr);
+        if (!goals.length) return null;
+        f = { dist: R.distanceField(map, goals), ver: map.occVersion, t: G.t };
+        fields.set(key, f);
+        if (fields.size > 12) fields.delete(fields.keys().next().value);
+      }
+      f.used = G.t;
+      var p = R.pathFromField(map, f.dist, Math.floor(u.x), Math.floor(u.y), 6000);
+      if (!p || !p.length) return null;
+      return p;
+    }
+    function regionReachable(u, rect, thr) {
+      if (regionsVer !== map.occVersion && (!regions || G.t - (regions.t || 0) > 2)) { regions = R.labelRegions(map, regions); regions.t = G.t; regionsVer = map.occVersion; }
+      var a = regions[Math.floor(u.y) * map.w + Math.floor(u.x)];
+      if (!a) return true;
+      var goals = goalTiles(rect, thr);
+      for (var i = 0; i < goals.length; i++) if (regions[goals[i]] === a || !regions[goals[i]]) return true;
+      return !goals.length;
     }
 
     // ---- aktualizacja budynków ----
@@ -368,7 +462,7 @@
           o.res = nr.id;
           r = nr;
         }
-        var st = approach(u, rectOf(r), 1.1, dt);
+        var st = approach(u, rectOf(r), 1.1, dt, true);
         if (st === 'in') { o.phase = 'harvest'; o.t = R.HARVEST_TIME[r.res]; }
         else if (st === 'blocked') u.order = { type: 'idle' };
         return;
@@ -390,7 +484,7 @@
       if (o.phase === 'toDrop') {
         var dp = findDropsite(u);
         if (!dp) { u.order = { type: 'idle' }; return; }
-        var st2 = approach(u, rectOf(dp), 1.1, dt);
+        var st2 = approach(u, rectOf(dp), 1.1, dt, true);
         if (st2 === 'in') {
           P.res[u.carry] += u.carryAmt;
           P.stats.gathered[u.carry] += u.carryAmt;
@@ -415,13 +509,14 @@
         if (b.progress >= 1) completeBuilding(b);
       } else {
         u.building = false;
-        if (approach(u, rectOf(b), 1.1, dt) === 'blocked') u.order = { type: 'idle' };
+        if (approach(u, rectOf(b), 1.1, dt, true) === 'blocked') u.order = { type: 'idle' };
       }
     }
     function updateUnit(u, dt) {
       var d = u.def;
       u.cd = Math.max(0, u.cd - dt);
       u.pathT = Math.max(0, u.pathT - dt);
+      u.pathAge = (u.pathAge || 0) + dt;
       u.scanT = Math.max(0, u.scanT - dt);
       u.moving = false;
       var o = u.order;
@@ -432,26 +527,34 @@
         if (rg > 0) {
           var found = findTarget(u, rg);
           if (found) {
-            u.order = { type: 'attack', target: found.id, resume: o.type === 'amove' ? { x: o.x, y: o.y } : null };
+            u.order = { type: 'attack', target: found.id, resume: o.type === 'amove' ? { x: o.x, y: o.y, gx: o.gx, gy: o.gy } : null };
             u.path = null;
             o = u.order;
           }
         }
       }
       if (o.type === 'move' || o.type === 'amove') {
-        var st = approach(u, pointAt(o.x, o.y), 0.05, dt);
-        if (st !== 'moving') u.order = { type: 'idle' };
+        // daleki marsz grupy: wspólne pole odległości do kotwicy, ostatni odcinek do własnego miejsca
+        if (o.gx !== undefined && Math.abs(o.gx - u.x) + Math.abs(o.gy - u.y) > 12) {
+          var sg = approach(u, pointAt(o.gx, o.gy), 6, dt, true);
+          if (sg === 'blocked') { o.gx = undefined; u.path = null; }
+          else if (sg === 'in') { o.gx = undefined; u.path = null; }
+        } else {
+          if (o.gx !== undefined) { o.gx = undefined; u.path = null; }
+          var st = approach(u, pointAt(o.x, o.y), 0.05, dt, true);
+          if (st !== 'moving') u.order = { type: 'idle' };
+        }
       } else if (o.type === 'attack') {
         var t = G.ents.get(o.target);
         if (!t || t.dead) {
-          u.order = o.resume ? { type: 'amove', x: o.resume.x, y: o.resume.y } : { type: 'idle' };
+          u.order = o.resume ? { type: 'amove', x: o.resume.x, y: o.resume.y, gx: o.resume.gx, gy: o.resume.gy } : { type: 'idle' };
           u.path = null;
         } else {
           var rect = rectOf(t);
           if (gap(bodyAt(u.x, u.y), rect) <= d.range + 0.1) {
             u.path = null;
             if (u.cd <= 0) strike(u, t);
-          } else if (approach(u, rect, d.range + 0.1, dt) === 'blocked') {
+          } else if (approach(u, rect, d.range + 0.1, dt, t.kind === 'bld') === 'blocked') {
             u.order = o.resume ? { type: 'amove', x: o.resume.x, y: o.resume.y } : { type: 'idle' };
           }
         }
@@ -466,14 +569,15 @@
     // ---- główna pętla kroku ----
     function reap() {
       var dead = [];
-      G.ents.forEach(function (e) { if (e.dead) dead.push(e); });
+      G.dyn.forEach(function (e) { if (e.dead) dead.push(e); });
       dead.forEach(removeEnt);
     }
     function updateFog() {
       if (G.me < 0) return;
       var fog = map.fog;
+      if (G.fogOff) { fog.fill(2); return; }
       for (var k = 0; k < fog.length; k++) if (fog[k] === 2) fog[k] = 1;
-      G.ents.forEach(function (e) {
+      G.dyn.forEach(function (e) {
         if (e.owner !== G.me || e.dead || e.kind === 'res') return;
         var r = e.kind === 'bld' && !e.complete ? 3 : e.def.sight;
         var cx = e.x, cy = e.y;
@@ -490,7 +594,7 @@
     function checkVictory() {
       if (G.over) return;
       var counts = G.players.map(function () { return 0; });
-      G.ents.forEach(function (e) { if (e.kind === 'bld' && !e.dead) counts[e.owner]++; });
+      G.dyn.forEach(function (e) { if (e.kind === 'bld' && !e.dead) counts[e.owner]++; });
       G.players.forEach(function (P, i) {
         if (!P.defeated && P.hadBase && counts[i] === 0) P.defeated = true;
       });
@@ -521,7 +625,7 @@
     function clearArea(tx, ty, sz) {
       G.ents.forEach(function (e) {
         if (e.kind !== 'res' || e.dead) return;
-        if (e.tx < tx + sz && e.tx + e.size > tx && e.ty < ty + sz && e.ty + e.size > ty) { stamp(e, false); G.ents.delete(e.id); }
+        if (e.tx < tx + sz && e.tx + e.size > tx && e.ty < ty + sz && e.ty + e.size > ty) removeEnt(e);
       });
       for (var j = ty; j < ty + sz; j++) for (var i = tx; i < tx + sz; i++) {
         if (inb(i, j) && R.TERRAIN_BLOCKS[map.terrain[j * map.w + i]]) map.terrain[j * map.w + i] = R.TERRAIN.GRASS;
@@ -812,7 +916,7 @@
     var sepT = 0;
     function separate() {
       var cells = new Map(), list = [];
-      G.ents.forEach(function (e) {
+      G.dyn.forEach(function (e) {
         if (e.kind !== 'unit' || e.dead) return;
         list.push(e);
         var k = Math.floor(e.x * 2) * 4096 + Math.floor(e.y * 2);
@@ -841,8 +945,10 @@
     G.step = function (dt) {
       if (G.over) { updateFx(dt); return; }
       G.t += dt;
+      fieldBudget = 3;
+      rebuildGrid();
       var list = [];
-      G.ents.forEach(function (e) { list.push(e); });
+      G.dyn.forEach(function (e) { list.push(e); });
       G.players.forEach(function (P) { if (P.ai) P.ai.update(dt); });
       list.forEach(function (e) { if (e.kind === 'bld' && !e.dead) updateBuilding(e, dt); });
       list.forEach(function (e) { if (e.kind === 'unit' && !e.dead) updateUnit(e, dt); });
@@ -890,7 +996,9 @@
       units = alive(units).filter(function (u) { return u.kind === 'unit'; });
       var spots = spread(x, y, units.length);
       units.forEach(function (u, k) {
-        giveOrder(u, amove ? { type: 'amove', x: spots[k].x, y: spots[k].y } : { type: 'move', x: spots[k].x, y: spots[k].y });
+        var o = amove ? { type: 'amove', x: spots[k].x, y: spots[k].y } : { type: 'move', x: spots[k].x, y: spots[k].y };
+        if (LONG && Math.abs(x - u.x) + Math.abs(y - u.y) > 24) { o.gx = Math.floor(x) + 0.5; o.gy = Math.floor(y) + 0.5; }
+        giveOrder(u, o);
         u.hold = false;
       });
     };
@@ -1004,12 +1112,12 @@
     // ---- zapytania ----
     G.unitsOf = function (owner) {
       var out = [];
-      G.ents.forEach(function (e) { if (e.kind === 'unit' && e.owner === owner && !e.dead) out.push(e); });
+      G.dyn.forEach(function (e) { if (e.kind === 'unit' && e.owner === owner && !e.dead) out.push(e); });
       return out;
     };
     G.bldsOf = function (owner) {
       var out = [];
-      G.ents.forEach(function (e) { if (e.kind === 'bld' && e.owner === owner && !e.dead) out.push(e); });
+      G.dyn.forEach(function (e) { if (e.kind === 'bld' && e.owner === owner && !e.dead) out.push(e); });
       return out;
     };
     G.supplyCap = supplyCap;
@@ -1023,15 +1131,16 @@
     };
     G.nearestEnemyUnit = function (owner, x, y, r) {
       var best = null, bd = r;
-      G.ents.forEach(function (e) {
+      function test(e) {
         if (e.kind !== 'unit' || e.dead || !hostile(e.owner, owner)) return;
         var d = Math.hypot(e.x - x, e.y - y);
-        if (d < bd) { bd = d; best = e; }
-      });
+        if (d < bd || (d === bd && best && e.id < best.id)) { bd = d; best = e; }
+      }
+      if (r < 40) nearDyn(x - r - 1, y - r - 1, x + r + 1, y + r + 1, test); else G.dyn.forEach(test);
       return best;
     };
     G.visible = function (e) {
-      if (G.me < 0 || e.owner === G.me) return true;
+      if (G.me < 0 || e.owner === G.me || G.fogOff) return true;
       var i = R.clamp(Math.floor(e.x), 0, map.w - 1), j = R.clamp(Math.floor(e.y), 0, map.h - 1);
       var f = map.fog[j * map.w + i];
       return e.kind === 'unit' ? f === 2 : f >= 1;
